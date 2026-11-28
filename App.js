@@ -20,7 +20,7 @@ const durationAt=(items,type,from,to)=>items.reduce((sum,s)=>s.type===type?sum+M
 const sorted=a=>[...a].sort((x,y)=>x.start-y.start);
 const dateLabel=t=>new Date(t).toLocaleString('ro-RO',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
 const dateInput=t=>{const d=new Date(t),p=n=>String(n).padStart(2,'0');return p(d.getDate())+'.'+p(d.getMonth()+1)+'.'+d.getFullYear()+' '+p(d.getHours())+':'+p(d.getMinutes());};
-const parseDateInput=s=>{const m=String(s).trim().match(/^(\\d{2})\\.(\\d{2})\\.(\\d{4})\\s+(\\d{2}):(\\d{2})$/);if(!m)return null;const d=new Date(Number(m[3]),Number(m[2])-1,Number(m[1]),Number(m[4]),Number(m[5]));if(d.getFullYear()!==Number(m[3])||d.getMonth()!==Number(m[2])-1||d.getDate()!==Number(m[1])||d.getHours()!==Number(m[4])||d.getMinutes()!==Number(m[5]))return null;return d.getTime();}
+const parseDateInput=s=>{const m=String(s).trim().match(/^(\d{2})\\.(\d{2})\\.(\d{4})\\s+(\d{2}):(\d{2})$/);if(!m)return null;const d=new Date(Number(m[3]),Number(m[2])-1,Number(m[1]),Number(m[4]),Number(m[5]));if(d.getFullYear()!==Number(m[3])||d.getMonth()!==Number(m[2])-1||d.getDate()!==Number(m[1])||d.getHours()!==Number(m[4])||d.getMinutes()!==Number(m[5]))return null;return d.getTime();}
 
 export default function App(){
 const [sessions,setSessions]=useState([]),[active,setActive]=useState(null),[tick,setTick]=useState(now()),[auto,setAuto]=useState(false),[gps,setGps]=useState('GPS neactiv'),[loaded,setLoaded]=useState(false),[alerted,setAlerted]=useState({}),[manualHours,setManualHours]=useState('11'),[showManual,setShowManual]=useState(false),[manualStart,setManualStart]=useState(()=>dateInput(now()-11*H)),[manualEnd,setManualEnd]=useState(()=>dateInput(now()));

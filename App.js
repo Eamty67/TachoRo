@@ -7,11 +7,11 @@ import { StatusBar } from 'expo-status-bar';
 
 Notifications.setNotificationHandler({handleNotification: async () => ({shouldShowAlert:true,shouldPlaySound:true,shouldSetBadge:false})});
 const KEY='tachoro_state_v2', H=3600000, DAY=24*H;
-const ANALYSIS_COLORS={drive:'#dc2626',work:'#2563eb',available:'#64748b',rest:'#16834a'};
+const ANALYSIS_COLORS={drive:'#dc2626',work:'#2563eb',available:'#d97706',rest:'#16834a'};
 const TYPES=[
 {id:'drive',label:'CONDUS',symbol:'',color:'#16834a'},
 {id:'work',label:'ALTE ACTIVITĂȚI',symbol:'⚒',color:'#d97706'},
-{id:'available',label:'DISPONIBILITATE',symbol:'◩',color:'#2563eb'},
+{id:'available',label:'DISPONIBILITATE',symbol:'◩',color:'#d97706'},
 {id:'rest',label:'REPAUS',symbol:'▱',color:'#7c3aed'}];
 const now=()=>Date.now();
 const dayStart=t=>{const d=new Date(t);d.setHours(0,0,0,0);return d.getTime();};

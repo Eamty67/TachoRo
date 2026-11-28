@@ -7,6 +7,7 @@ import { StatusBar } from 'expo-status-bar';
 
 Notifications.setNotificationHandler({handleNotification: async () => ({shouldShowAlert:true,shouldPlaySound:true,shouldSetBadge:false})});
 const KEY='tachoro_state_v2', H=3600000, DAY=24*H;
+const ANALYSIS_COLORS={drive:'#dc2626',work:'#2563eb',available:'#64748b',rest:'#16834a'};
 const TYPES=[
 {id:'drive',label:'CONDUS',symbol:'',color:'#16834a'},
 {id:'work',label:'ALTE ACTIVITĂȚI',symbol:'⚒',color:'#d97706'},
@@ -87,7 +88,7 @@ return <View style={styles.root}><StatusBar style="light"/><View style={styles.h
 <TouchableOpacity style={styles.manualToggle} onPress={()=>setShowManual(v=>!v)}><Text style={styles.manualToggleText}>{showManual?'ASCUNDE DURATA PERSONALIZATĂ':'INTRODU ALTĂ DURATĂ'}</Text></TouchableOpacity>
 {showManual&&<View style={styles.manualRow}><TextInput value={manualHours} onChangeText={setManualHours} keyboardType="decimal-pad" placeholder="Ore" style={styles.hoursInput}/><Text style={styles.manualUnit}>ore de repaus</Text><TouchableOpacity style={styles.addButton} onPress={()=>addManualRest(manualHours)}><Text style={styles.addButtonText}>ADAUGĂ</Text></TouchableOpacity></View>}
 </View>
-<Text style={styles.section}>RAPORTUL DE ASTĂZI</Text><View style={styles.report}>{TYPES.map(type=><View style={styles.statRow} key={type.id}><View style={[styles.dot,{backgroundColor:type.color}]}/><Text style={styles.statLabel}>{type.symbol} {type.label}</Text><Text style={styles.statValue}>{fmt(durationAt(all,type.id,today,tick))}</Text></View>)}<View style={styles.separator}/>{stat('TOTAL ÎNREGISTRAT',fmt(totalToday))}</View>
+<Text style={styles.section}>RAPORTUL DE ASTĂZI</Text><View style={styles.report}>{TYPES.map(type=><View style={styles.statRow} key={type.id}><View style={[styles.dot,{backgroundColor:ANALYSIS_COLORS[type.id]||type.color}]}/><Text style={styles.statLabel}>{type.symbol||'◉'} {type.label}</Text><Text style={styles.statValue}>{fmt(durationAt(all,type.id,today,tick))}</Text></View>)}<View style={styles.separator}/>{stat('TOTAL ÎNREGISTRAT',fmt(totalToday))}</View>
 <Text style={styles.section}>ISTORIC ACTIVITĂȚI</Text><View style={styles.report}>{sorted(sessions).slice(-8).reverse().map((s,i)=><View style={styles.historyRow} key={String(s.start)+i}><Text style={styles.historyTitle}>{TYPES.find(t=>t.id===s.type)?.label||s.type}{s.manual?' · MANUAL':''}</Text><Text style={styles.historyTime}>{dateLabel(s.start)} – {dateLabel(s.end||tick)}</Text><Text style={styles.historyDuration}>{fmt((s.end||tick)-s.start)}</Text></View>)}{sessions.length===0&&<Text style={styles.hint}>Nu există activități înregistrate încă.</Text>}</View>
 <View style={styles.footer}><Text style={styles.footerText}>TachoRO este o aplicație auxiliară, nu un tahograf omologat. Nu înlocuiește tahograful vehiculului sau cardul șoferului. Pentru calcule corecte trebuie introduse și activitățile anterioare; GPS-ul nu poate identifica singur activitatea legală la oprire.</Text></View>
 </ScrollView></View>;

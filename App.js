@@ -32,6 +32,80 @@ const dateLabel=t=>new Date(t).toLocaleString('ro-RO',{day:'2-digit',month:'2-di
 const dateInput=t=>{const d=new Date(t),p=n=>String(n).padStart(2,'0');return p(d.getDate())+'.'+p(d.getMonth()+1)+'.'+d.getFullYear()+' '+p(d.getHours())+':'+p(d.getMinutes());};
 const parseDateInput=s=>{const m=String(s).trim().match(/^(\d{2})\.(\d{2})\.(\d{4})\s+(\d{2}):(\d{2})$/);if(!m)return null;const d=new Date(Number(m[3]),Number(m[2])-1,Number(m[1]),Number(m[4]),Number(m[5]));if(d.getFullYear()!==Number(m[3])||d.getMonth()!==Number(m[2])-1||d.getDate()!==Number(m[1])||d.getHours()!==Number(m[4])||d.getMinutes()!==Number(m[5]))return null;return d.getTime();}
 
+async function runBackgroundAlerts(state, stamp) {
+  const sessions = Array.isArray(state.sessions) ? state.sessions : [];
+  const active = state.active || null;
+  const all = active ? [...sessions, active] : sessions;
+  const alerted = state.alerted && typeof state.alerted === 'object' ? state.alerted : {};
+  const duration = (type, from, to) => all.reduce((sum, item) => item.type === type
+    ? sum + Math.max(0, Math.min(item.end || to, to) - Math.max(item.start, from)) : sum, 0);
+  let drivingSinceBreak = 0;
+  let breakUntil = 0;
+  for (const item of [...all].sort((a,b)=>a.start-b.start)) {
+    const end = item.end || stamp;
+    if (item.type === 'rest' && end - item.start >= 45 * 60000) {
+      breakUntil = end;
+      drivingSinceBreak = 0;
+    } else if (item.type === 'drive') {
+      drivingSinceBreak += Math.max(0, end - Math.max(item.start, breakUntil));
+    }
+  }
+  const today = dayStart(stamp), week = weekStart(stamp), twoWeeks = week - 7 * DAY;
+  const todayDrive = duration('drive', today, stamp);
+  const weekDrive = duration('drive', week, stamp);
+  const fortnightDrive = duration('drive', twoWeeks, stamp);
+  const dayTotals = new Map();
+  for (const item of all) if (item.type === 'drive') {
+    const day = dayStart(item.start);
+    dayTotals.set(day, (dayTotals.get(day) || 0) + Math.max(0, Math.min(item.end || stamp, stamp) - item.start));
+  }
+  const extensionsLeft = Math.max(0, 2 - [...dayTotals.values()].filter(v => v > 9 * H).length);
+  const rests = all.filter(item => item.type === 'rest' && item.end && item.end > item.start).sort((a,b)=>a.start-b.start);
+  const lastQualifyingRest = rests.filter(item => item.end-item.start >= 9*H).slice(-1)[0];
+  const lastWeeklyRest = rests.filter(item => item.end-item.start >= 24*H).slice(-1)[0];
+  const dailyRestDeadline = lastQualifyingRest ? lastQualifyingRest.end + 24*H : null;
+  const weeklyDeadline = lastWeeklyRest ? lastWeeklyRest.end + 6*DAY : null;
+  const dailyRestDue = dailyRestDeadline ? dailyRestDeadline - stamp : null;
+  const weeklyDue = weeklyDeadline ? weeklyDeadline - stamp : null;
+  const checks = [
+    [state.alertBreak !== false && drivingSinceBreak >= 4*H, 'eu_drive_4h', 'Mai ai 30 de minute până la pauza obligatorie', 'Ai condus 4 ore. În maximum 30 de minute trebuie să începi pauza regulamentară de 45 de minute. Caută un loc sigur pentru oprire.'],
+    [state.alertBreak !== false && drivingSinceBreak >= 4.5*H, 'eu_drive_4h30', 'Limită legală de 4 ore și 30 de minute', 'Oprește conducerea acum. Efectuează pauza de 45 de minute sau, dacă este cazul, partea rămasă conform regulii 15 plus 30 de minute.'],
+    [active?.type === 'rest' && active?.break45 && stamp-active.start >= 15*60000, 'rest45_15', 'Pauza de 45 de minute — 15 minute', 'Au trecut 15 minute din pauză. Continuă repausul până la 45 de minute.'],
+    [active?.type === 'rest' && active?.break45 && stamp-active.start >= 45*60000, 'rest45_45', 'Pauza de 45 de minute completă', 'Au trecut 45 de minute. Pauza este completă și poți continua activitatea.'],
+    [state.alertDaily !== false && todayDrive >= 8.5*H, 'eu_daily_8h30', 'Mai ai 30 de minute până la limita zilnică normală', 'Ai condus 8 ore și 30 de minute astăzi. Limita normală este de 9 ore. Verifică dacă mai ai dreptul la una dintre cele două prelungiri săptămânale de 10 ore.'],
+    [state.alertDaily !== false && todayDrive >= 9*H && extensionsLeft > 0, 'eu_daily_9h', 'Ai ajuns la 9 ore de condus astăzi', 'Limita normală zilnică de 9 ore a fost atinsă. Poți continua cel mult până la 10 ore numai dacă nu ai folosit deja cele două prelungiri permise în săptămâna aceasta.'],
+    [state.alertDaily !== false && todayDrive >= 9.75*H && extensionsLeft > 0, 'eu_daily_9h45', 'Mai ai 15 minute până la limita zilnică extinsă', 'Ai condus 9 ore și 45 de minute. Dacă folosești prelungirea permisă, trebuie să închei conducerea cel târziu la 10 ore.'],
+    [state.alertDaily !== false && todayDrive >= 10*H, 'eu_daily_10h', 'Limită zilnică extinsă de 10 ore atinsă', 'Oprește conducerea. Ai atins limita zilnică extinsă.'],
+    [state.alertWeekly !== false && weekDrive >= 55.5*H, 'eu_week_55h30', 'Mai ai 30 de minute până la limita săptămânală', 'Ai condus 55 de ore și 30 de minute în această săptămână. Limita este de 56 de ore.'],
+    [state.alertWeekly !== false && weekDrive >= 56*H, 'eu_week_56h', 'Limită săptămânală de 56 de ore atinsă', 'Oprește conducerea. Ai atins limita maximă de 56 de ore într-o săptămână.'],
+    [state.alertWeekly !== false && fortnightDrive >= 89.5*H, 'eu_fortnight_89h30', 'Mai ai 30 de minute până la limita de două săptămâni', 'Ai condus 89 de ore și 30 de minute în două săptămâni. Limita este de 90 de ore.'],
+    [state.alertWeekly !== false && fortnightDrive >= 90*H, 'eu_fortnight_90h', 'Limită de 90 de ore în două săptămâni atinsă', 'Oprește conducerea. Ai atins limita maximă de 90 de ore în două săptămâni consecutive.'],
+    [state.alertDaily !== false && dailyRestDue !== null && dailyRestDue <= 45*60000 && dailyRestDue > 0, 'eu_daily_rest_due', 'Se apropie termenul repausului zilnic', 'Mai ai cel mult 45 de minute până la termenul de 24 de ore pentru începerea repausului zilnic. Începe repausul necesar, conform situației tale.'],
+    [state.alertWeekly !== false && weeklyDue !== null && weeklyDue <= 24*H && weeklyDue > 0, 'eu_weekly_rest_due', 'Se apropie termenul repausului săptămânal', 'Se apropie termenul de 6 perioade consecutive de 24 de ore pentru începerea repausului săptămânal. Planifică oprirea și repausul.']
+  ];
+  const mode = state.alertMode || 'voice_vibrate';
+  const useVoice = mode === 'voice' || mode === 'voice_vibrate';
+  for (const [condition, key, title, body] of checks) {
+    if (!condition || alerted[key]) continue;
+    alerted[key] = true;
+    const useBeep = mode === 'beep' || mode === 'vibrate_beep' || useVoice;
+    const channelId = useBeep ? 'tachoro-sound' : mode === 'vibrate' || mode === 'voice_vibrate' || mode === 'vibrate_beep' ? 'tachoro-vibrate' : 'tachoro-silent';
+    try {
+      await Notifications.scheduleNotificationAsync({
+        content: { title, body, sound: useBeep ? 'default' : false, channelId, priority: Notifications.AndroidNotificationPriority.MAX },
+        trigger: null
+      });
+    } catch (e) {}
+    if (useVoice) {
+      try {
+        await Speech.stop();
+        Speech.speak(body, { language: 'ro-RO', rate: 0.95, pitch: 1.0 });
+      } catch (e) {}
+    }
+  }
+  state.alerted = alerted;
+}
+
 TaskManager.defineTask(BACKGROUND_TASK, async ({data,error})=>{
   if(error||!data?.locations?.length)return;
   try{
@@ -47,6 +121,7 @@ TaskManager.defineTask(BACKGROUND_TASK, async ({data,error})=>{
       state.active={type:'drive',start:stamp,source:'GPS_AUTOMAT'};
       state.alerted={};
     }
+    await runBackgroundAlerts(state, stamp);
     await AsyncStorage.setItem(KEY,JSON.stringify(state));
   }catch(e){}
 });

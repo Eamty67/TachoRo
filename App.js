@@ -101,10 +101,10 @@ async function runBackgroundAlerts(state, stamp) {
     [state.alertWeekly !== false && weeklyDue !== null && weeklyDue <= 24*H && weeklyDue > 0, 'eu_weekly_rest_due', 'Se apropie termenul repausului săptămânal', 'Se apropie termenul de 6 perioade consecutive de 24 de ore pentru începerea repausului săptămânal. Planifică oprirea și repausul.']
   ];
   const mode = state.alertMode || 'voice_vibrate';
-  const useVoice = mode === 'voice' || mode === 'voice_vibrate' || key === 'rest45_15' || key === 'rest45_45';
   for (const [condition, key, title, body] of checks) {
     if (!condition || alerted[key]) continue;
     alerted[key] = true;
+    const useVoice = mode === 'voice' || mode === 'voice_vibrate' || key === 'rest45_15' || key === 'rest45_45';
     const useBeep = mode === 'beep' || mode === 'vibrate_beep' || useVoice;
     const channelId = useBeep ? 'tachoro-sound' : mode === 'vibrate' || mode === 'voice_vibrate' || mode === 'vibrate_beep' ? 'tachoro-vibrate' : 'tachoro-silent';
     if(key!=='rest45_15'&&key!=='rest45_45'){
@@ -113,6 +113,9 @@ async function runBackgroundAlerts(state, stamp) {
     if(useVoice) await speakRomanian(body);
   }
   state.alerted = alerted;
+  if(active?.type==='rest'&&active?.break45&&stamp-active.start>=45*60000&&active?.breakStartedBackgroundTracking&&state.auto!==true){
+    try{if(await Location.hasStartedLocationUpdatesAsync(BACKGROUND_TASK))await Location.stopLocationUpdatesAsync(BACKGROUND_TASK);}catch(e){}
+  }
 }
 
 TaskManager.defineTask(BACKGROUND_TASK, async ({data,error})=>{

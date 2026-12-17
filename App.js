@@ -23,18 +23,23 @@ const dayStart=t=>{const d=new Date(t);d.setHours(0,0,0,0);return d.getTime();};
 const weekStart=t=>{const d=new Date(t);d.setHours(0,0,0,0);d.setDate(d.getDate()-((d.getDay()+6)%7));return d.getTime();};
 const fmt=ms=>{const m=Math.max(0,Math.floor(ms/60000));return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');};
 
-async function speakRomanian(message){
-  const speakOnce=language=>new Promise(resolve=>{
-    let finished=false;const timer=setTimeout(()=>finish(false),10000);
-    const finish=ok=>{if(finished)return;finished=true;clearTimeout(timer);resolve(ok);};
-    const options={rate:0.9,pitch:1.0,onDone:()=>finish(true),onStopped:()=>finish(true),onError:()=>finish(false)};
-    if(language)options.language=language;
-    try{Speech.speak(message,options);}catch(e){finish(false);}
-  });
-  try{await Speech.stop();}catch(e){}
-  if(await speakOnce('ro-RO'))return true;
-  if(await speakOnce('ro'))return true;
-  return await speakOnce(null);
+function speakRomanian(message){
+  // Pornire imediată: nu așteptăm Speech.stop(), onDone sau fallback-uri
+  // seriale care puteau bloca task-ul GPS și întârzia vocea în fundal.
+  try{
+    Speech.speak(String(message||''),{
+      language:'ro-RO',
+      rate:0.92,
+      pitch:1.0,
+      volume:1.0
+    });
+    return true;
+  }catch(e){
+    try{
+      Speech.speak(String(message||''),{language:'ro',rate:0.92,pitch:1.0,volume:1.0});
+      return true;
+    }catch(error){return false;}
+  }
 }
 
 async function scheduleBreakNotifications(){

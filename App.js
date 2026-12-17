@@ -16,17 +16,19 @@ const TYPES=[
 {id:'drive',label:'CONDUS',symbol:'',color:'#16834a'},
 {id:'work',label:'ALTE ACTIVITĂȚI',symbol:'⚒',color:'#d97706'},
 {id:'available',label:'DISPONIBILITATE',symbol:'◩',color:'#d97706'},
+{id:'stationary',label:'STAȚIONARE',symbol:'Ⅱ',color:'#64748b'},
 {id:'rest',label:'REPAUS',symbol:'▱',color:'#7c3aed'}];
 const now=()=>Date.now();
+const haversineMeters=(a,b)=>{if(!a||!b)return 0;const rad=x=>x*Math.PI/180,R=6371000,dLat=rad(b.latitude-a.latitude),dLon=rad(b.longitude-a.longitude),v=Math.sin(dLat/2)**2+Math.cos(rad(a.latitude))*Math.cos(rad(b.latitude))*Math.sin(dLon/2)**2;return 2*R*Math.atan2(Math.sqrt(v),Math.sqrt(1-v));};
 const dayStart=t=>{const d=new Date(t);d.setHours(0,0,0,0);return d.getTime();};
 const weekStart=t=>{const d=new Date(t);d.setHours(0,0,0,0);d.setDate(d.getDate()-((d.getDay()+6)%7));return d.getTime();};
 const fmt=ms=>{const m=Math.max(0,Math.floor(ms/60000));return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');};
 const durationAt=(items,type,from,to)=>items.reduce((sum,s)=>s.type===type?sum+Math.max(0,Math.min(s.end||to,to)-Math.max(s.start,from)):sum,0);
 const sorted=a=>[...a].sort((x,y)=>x.start-y.start);
-const ACTIVITY_GRAPH_COLORS={drive:'#dc2626',rest:'#7c3aed',break:'#16a34a',work:'#2563eb',available:'#2563eb'};
-const activityKind=s=>s.type==='drive'?'drive':s.type==='rest'?(s.break45?'break':'rest'):s.type==='work'?'work':s.type==='available'?'available':null;
+const ACTIVITY_GRAPH_COLORS={drive:'#dc2626',rest:'#7c3aed',break:'#16a34a',work:'#2563eb',available:'#2563eb',stationary:'#64748b'};
+const activityKind=s=>s.type==='drive'?'drive':s.type==='rest'?(s.break45?'break':'rest'):s.type==='work'?'work':s.type==='available'?'available':s.type==='stationary'?'stationary':null;
 const periodDuration=(items,kind,from,to)=>items.reduce((sum,s)=>activityKind(s)===kind?sum+Math.max(0,Math.min(s.end||to,to)-Math.max(s.start,from)):sum,0);
-const periodDays=(items,from,count,to)=>Array.from({length:count},(_,i)=>{const start=from+i*DAY,end=Math.min(start+DAY,to);return {start,end,drive:periodDuration(items,'drive',start,end),rest:periodDuration(items,'rest',start,end),pause:periodDuration(items,'break',start,end),other:periodDuration(items,'work',start,end)+periodDuration(items,'available',start,end)};});
+const periodDays=(items,from,count,to)=>Array.from({length:count},(_,i)=>{const start=from+i*DAY,end=Math.min(start+DAY,to);return {start,end,drive:periodDuration(items,'drive',start,end),rest:periodDuration(items,'rest',start,end),pause:periodDuration(items,'break',start,end),other:periodDuration(items,'work',start,end)+periodDuration(items,'available',start,end)+periodDuration(items,'stationary',start,end)};});
 const dayShort=t=>new Date(t).toLocaleDateString('ro-RO',{weekday:'short',day:'2-digit'});
 
 const dateLabel=t=>new Date(t).toLocaleString('ro-RO',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
@@ -103,6 +105,21 @@ TaskManager.defineTask(BACKGROUND_TASK, async ({data,error})=>{
     state.backgroundLastSeen=stamp;
     state.lastBackgroundLocation={latitude:loc.coords?.latitude,longitude:loc.coords?.longitude,speed,at:stamp};
     if(state.auto===true){
+      const trip=state.gpsTrip||{distanceM:0,maxSpeedMps:0,lastSpeedMps:0,movingMs:0,stationaryMs:0};
+      const previous=state.gpsLastPoint;
+      const accuracy=Number(loc.coords?.accuracy);
+      if(previous&&Number.isFinite(loc.coords?.latitude)&&Number.isFinite(loc.coords?.longitude)&&(!Number.isFinite(accuracy)||accuracy<=50)){
+        const delta=stamp-previous.at,meters=haversineMeters(previous,loc.coords);
+        if(delta>0&&delta<=120000&&meters<=delta/1000*70+15){
+          if(speed>=2.2){trip.distanceM+=meters;trip.movingMs+=delta;}
+          else if(speed<1)trip.stationaryMs+=delta;
+        }
+      }
+      trip.lastSpeedMps=speed;
+      trip.maxSpeedMps=Math.max(trip.maxSpeedMps,speed);
+      trip.updatedAt=stamp;
+      state.gpsTrip=trip;
+      state.gpsLastPoint={latitude:loc.coords?.latitude,longitude:loc.coords?.longitude,at:stamp};
       if(speed>=2.2){
         state.stationarySince=null;
         if(state.active?.type!=='drive'){
@@ -115,7 +132,7 @@ TaskManager.defineTask(BACKGROUND_TASK, async ({data,error})=>{
         // Stationary time is NOT automatically a legal break.
         if(state.active?.type==='drive'&&stamp-state.stationarySince>=2*60000){
           state.sessions=[...(state.sessions||[]),{...state.active,end:state.stationarySince}];
-          state.active={type:'available',start:state.stationarySince,source:'GPS_STAȚIONARE'};
+          state.active={type:'stationary',start:state.stationarySince,source:'GPS_STAȚIONARE'};
           state.alerted={};
         }
       } else {

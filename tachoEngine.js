@@ -62,12 +62,28 @@ export function currentDailyDriving(items,stamp=Date.now()){
 }
 export function extendedDailyPeriodsThisWeek(items,stamp=Date.now(),weekStartFn=t=>{const d=new Date(t);d.setHours(0,0,0,0);d.setDate(d.getDate()-((d.getDay()+6)%7));return d.getTime();}){
  const all=norm(items),week=weekStartFn(stamp),rests=qualifyingDailyRests(all,stamp);
- const boundaries=[all[0]?.start??stamp,...rests.map(x=>x.end).filter(t=>t<=stamp)];
- const unique=[...new Set(boundaries)].sort((a,b)=>a-b);let count=0;
- for(let i=0;i<unique.length;i++){
-  const from=unique[i],to=unique[i+1]??stamp;
-  if(from>=week&&from<=stamp&&overlapDuration(all,'drive',from,to,stamp)>9*H)count++;
+ let cursor=all[0]?.start??stamp,count=0;
+ const countExtension=(from,to)=>{
+  if(to<=from)return;
+  let accumulated=0;
+  for(const x of all){
+   if(x.type!=='drive')continue;
+   const start=Math.max(from,x.start),end=Math.min(to,endOf(x,stamp));
+   if(end<=start)continue;
+   const part=end-start;
+   if(accumulated<=9*H&&accumulated+part>9*H){
+    const crossedAt=start+(9*H-accumulated);
+    if(crossedAt>=week&&crossedAt<=stamp)count++;
+    return;
+   }
+   accumulated+=part;
+  }
+ };
+ for(const rest of rests){
+  if(rest.start>cursor)countExtension(cursor,rest.start);
+  cursor=Math.max(cursor,rest.end);
  }
+ countExtension(cursor,stamp);
  return count;
 }
 export function reducedDailyRestsSinceWeekly(items,stamp=Date.now()){

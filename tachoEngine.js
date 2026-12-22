@@ -132,12 +132,11 @@ function overlapsNightWindow(start,end,nightStart=0,nightEnd=4){
  return total;
 }
 export function nightWorkInRolling24h(items,stamp=Date.now(),nightStart=0,nightEnd=4){
- const from=stamp-D;let total=0;
- for(const x of norm(items)){
-  if(x.type!=='drive'&&x.type!=='work')continue;
-  total+=overlapsNightWindow(Math.max(from,x.start),Math.min(stamp,endOf(x,stamp)),nightStart,nightEnd);
- }
- return total;
+ const from=stamp-D,all=norm(items);
+ const hasNightWork=all.some(x=>(x.type==='drive'||x.type==='work')&&overlapsNightWindow(Math.max(from,x.start),Math.min(stamp,endOf(x,stamp)),nightStart,nightEnd)>0);
+ // If any night work occurs, Article 7 caps total working time in the 24h period,
+ // not only the hours physically worked inside the configured night window.
+ return hasNightWork?totalWorkingTime(all,from,stamp,stamp):0;
 }
 export function drivingByLocalDay(items,stamp,dayStartFn=t=>{const d=new Date(t);d.setHours(0,0,0,0);return d.getTime();}){
  const totals=new Map();

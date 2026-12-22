@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {drivingTimeSinceBreak,workingTimeSinceBreak,qualifyingDailyRests,weeklyCompensationLedger,weeklyWorkingTime,nightWorkInRolling24h,workingBreakCreditSinceDailyRest} from './tachoEngine.js';
+import {drivingTimeSinceBreak,workingTimeSinceBreak,qualifyingDailyRests,weeklyCompensationLedger,weeklyWorkingTime,nightWorkInRolling24h,workingBreakCreditSinceDailyRest,weeklyRestPeriods} from './tachoEngine.js';
 const H=3600000,M=60000,D=24*H,base=Date.UTC(2026,0,5);
 const seg=(type,a,b,extra={})=>({type,start:base+a,end:base+b,...extra});
 const monday=t=>{const d=new Date(t);d.setUTCHours(0,0,0,0);d.setUTCDate(d.getUTCDate()-((d.getUTCDay()+6)%7));return d.getTime();};
@@ -15,3 +15,5 @@ test('night work activates the 10h cap for all work in the rolling 24h',()=>asse
 test('work break needs 30 min in qualifying parts after six hours',()=>assert.equal(workingTimeSinceBreak([seg('work',0,6*H),seg('rest',6*H,6*H+15*M),seg('work',6*H+15*M,7*H)],base+7*H),7*H));
 
 test('more than nine hours of daily work requires 45 minutes of qualifying breaks',()=>{const xs=[seg('work',0,9.5*H),seg('rest',9.5*H,10*H)];const x=workingBreakCreditSinceDailyRest(xs,base+10*H);assert.equal(x.requiredMs,45*M);assert.equal(x.breakCreditMs,30*M);assert.equal(x.deficitMs,15*M);});
+
+test('an ongoing 30h rest is not counted as a completed weekly rest',()=>assert.equal(weeklyRestPeriods([{type:'rest',start:base}],base+30*H).length,0));

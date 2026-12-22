@@ -151,6 +151,10 @@ async function runBackgroundAlerts(state, stamp) {
 
 async function scheduleComplianceAlarms(state,stamp=Date.now()){
  try{
+  const sessionsForSignature=Array.isArray(state.sessions)?state.sessions:[];
+  const signature=JSON.stringify({sessions:sessionsForSignature.map(x=>[x.type,x.start,x.end]),active:state.active?[state.active.type,state.active.start,state.active.source]:null,alertMode:state.alertMode,vibrationOn:state.vibrationOn,alertBreak:state.alertBreak,alertDaily:state.alertDaily,alertWeekly:state.alertWeekly,nightStartHour:state.nightStartHour,nightEndHour:state.nightEndHour});
+  if(state.complianceAlarmSignature===signature)return;
+  state.complianceAlarmSignature=signature;
   const existing=await Notifications.getAllScheduledNotificationsAsync();
   for(const item of existing){if(item.content?.data?.tachoroComplianceAlarm===true)try{await Notifications.cancelScheduledNotificationAsync(item.identifier);}catch(e){}}
   const sessions=Array.isArray(state.sessions)?state.sessions:[];
@@ -182,6 +186,7 @@ async function scheduleComplianceAlarms(state,stamp=Date.now()){
    if(state.alertDaily!==false&&lastDaily)await schedule(lastDaily.end+12*H-stamp-45*60000,'daily-rest-deadline','Se apropie termenul repausului zilnic','Începe repausul zilnic înainte de expirarea perioadei de 24 de ore.');
    if(state.alertWeekly!==false&&lastWeekly)await schedule(lastWeekly.end+6*DAY-stamp-24*H,'weekly-rest-deadline','Se apropie termenul repausului săptămânal','Trebuie să începi repausul săptămânal în termenul de 6 perioade de 24 de ore.');
   }
+  try{const raw=await AsyncStorage.getItem(KEY),saved=raw?JSON.parse(raw):{};await AsyncStorage.setItem(KEY,JSON.stringify({...saved,complianceAlarmSignature:signature}));}catch(e){}
  }catch(e){}
 }
 

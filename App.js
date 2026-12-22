@@ -6,7 +6,7 @@ import * as TaskManager from 'expo-task-manager';
 import * as Notifications from 'expo-notifications';
 import * as Speech from 'expo-speech';
 import { StatusBar } from 'expo-status-bar';
-import { drivingTimeSinceBreak, workingTimeSinceBreak, currentDailyDriving, extendedDailyPeriodsThisWeek, lastQualifyingDailyRest } from './tachoEngine';
+import { drivingTimeSinceBreak, workingTimeSinceBreak, currentDailyDriving, extendedDailyPeriodsThisWeek, lastQualifyingDailyRest, qualifyingDailyRests } from './tachoEngine';
 
 Notifications.setNotificationHandler({handleNotification: async () => ({shouldShowAlert:true,shouldPlaySound:true,shouldSetBadge:false})});
 const KEY='tachoro_state_v2', H=3600000, DAY=24*H;
@@ -195,7 +195,7 @@ const dailyDriveRemaining=Math.max(0,9*H-currentDailyDrive),weeklyRemaining=Math
 const extendedDays=useMemo(()=>extendedDailyPeriodsThisWeek(all,tick,weekStart),[all,tick]);
 const extensionsLeft=Math.max(0,2-extendedDays),maxDailyRemaining=Math.max(0,(9+(extensionsLeft>0?1:0))*H-currentDailyDrive);
 const completedRests=useMemo(()=>sorted(all.filter(s=>s.type==='rest'&&s.end&&s.end>s.start)),[all]);
-const dailyRests=completedRests.filter(s=>s.end-s.start>=9*H&&s.end-s.start<24*H),weeklyRests=completedRests.filter(s=>s.end-s.start>=24*H);
+const dailyRests=qualifyingDailyRests(completedRests,tick),weeklyRests=completedRests.filter(s=>s.end-s.start>=24*H);
 const lastDailyRest=dailyRests[dailyRests.length-1],lastWeeklyRest=weeklyRests[weeklyRests.length-1],lastQualifyingRest=lastQualifyingDailyRest(all,tick),dailyRestDeadline=lastQualifyingRest?lastQualifyingRest.end+24*H:null,dailyRestDue=dailyRestDeadline?dailyRestDeadline-tick:null,currentRest=active?.type==='rest'?tick-active.start:0;
 const currentWeekRest=durationAt(all,'rest',week,tick),weeklyDeadline=lastWeeklyRest?lastWeeklyRest.end+6*DAY:null,weeklyDue=weeklyDeadline?weeklyDeadline-tick:null;
 const reducedWeekly=lastWeeklyRest?lastWeeklyRest.end-lastWeeklyRest.start<45*H:null,compensationDue=lastWeeklyRest&&reducedWeekly?lastWeeklyRest.end+21*DAY:null;

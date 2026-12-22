@@ -97,3 +97,16 @@ export function calculateDrivingStats(items, now, dayStart, weekStart) {
     extendedPeriodsThisWeek: extendedDailyPeriodsThisWeek(items, now, weekStart)
   };
 }
+
+// EU working-time break rule: driving plus other work, excluding availability.
+// A qualifying break of at least 15 minutes resets the consecutive-work clock.
+export function workingTimeSinceBreak(items, now) {
+  let working = 0;
+  for (const item of ordered(items)) {
+    const end = endAt(item, now);
+    const duration = Math.max(0, end - item.start);
+    if (item.type === 'rest' && duration >= 15 * 60000) working = 0;
+    else if (item.type === 'drive' || item.type === 'work') working += duration;
+  }
+  return working;
+}

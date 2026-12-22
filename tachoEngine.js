@@ -107,6 +107,13 @@ export function workingTimeSinceBreak(items,stamp=Date.now()){
  }
  return work;
 }
+export function workingBreakCreditSinceDailyRest(items,stamp=Date.now()){
+ const all=norm(items),last=lastQualifyingDailyRest(all,stamp),from=last?last.end:(all[0]?.start??stamp);
+ const workMs=totalWorkingTime(all,from,stamp,stamp);
+ const breakCreditMs=restRuns(all,stamp).filter(r=>r.start>=from&&r.end<=stamp&&r.end-r.start>=15*M).reduce((sum,r)=>sum+r.end-r.start,0);
+ const requiredMs=workMs>9*H?45*M:workMs>6*H?30*M:0;
+ return {workMs,breakCreditMs,requiredMs,deficitMs:Math.max(0,requiredMs-breakCreditMs)};
+}
 export function totalWorkingTime(items,from,to,stamp=to){
  const all=norm(items);return ['drive','work'].reduce((sum,type)=>sum+overlapDuration(all,type,from,to,stamp),0);
 }
@@ -158,6 +165,6 @@ export function analyzeCompliance(items,stamp=Date.now(),weekStartFn=t=>{const d
   dailyRest:lastDaily,dailyRestDeadline:lastDaily?lastDaily.end+24*H:null,
   weeklyRest:lastWeekly,weeklyRestDeadline:lastWeekly?lastWeekly.end+6*D:null,
   weeklyCompensations:debts,reducedDailyRestsSinceWeekly:reducedDailyRestsSinceWeekly(all,stamp),weeklyWorking:workWeek,rollingFourMonthAverage:rolling.averagePerWeekMs,
-  nightWorkRolling24h:nightWorkInRolling24h(all,stamp)
+  nightWorkRolling24h:nightWorkInRolling24h(all,stamp),workingBreakCredit:workingBreakCreditSinceDailyRest(all,stamp)
  };
 }

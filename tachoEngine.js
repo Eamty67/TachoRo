@@ -44,7 +44,7 @@ export function qualifyingDailyRests(items,stamp=Date.now()){
   let secondIndex=-1;
   for(let j=i+1;j<runs.length;j++){
    const n=runs[j];
-   if(n.start>=r.end&&n.start-r.end<=24*H&&n.end-n.start>=9*H){secondIndex=j;break;}
+   if(n.start>=r.end&&n.start-r.end<=24*H&&n.end-r.start<=24*H&&n.end-n.start>=9*H){secondIndex=j;break;}
   }
   if(secondIndex>=0){
    const second=runs[secondIndex];usedAsSplitSecond.add(secondIndex);
@@ -170,7 +170,7 @@ export function analyzeCompliance(items,stamp=Date.now(),weekStartFn=t=>{const d
   dailyDriving:daily,weeklyDriving:overlapDuration(all,'drive',week,stamp,stamp),
   fortnightDriving:overlapDuration(all,'drive',week-7*D,stamp,stamp),
   extensionsUsed:extendedDailyPeriodsThisWeek(all,stamp,weekStartFn),
-  dailyRest:lastDaily,dailyRestDeadline:lastDaily?lastDaily.end+24*H:null,
+  dailyRest:lastDaily,dailyRestDeadline:lastDaily?lastDaily.end+12*H:null,
   weeklyRest:lastWeekly,weeklyRestDeadline:lastWeekly?lastWeekly.end+6*D:null,
   weeklyCompensations:debts,reducedDailyRestsSinceWeekly:reducedDailyRestsSinceWeekly(all,stamp),weeklyWorking:workWeek,rollingFourMonthAverage:rolling.averagePerWeekMs,
   nightWorkRolling24h:nightWorkInRolling24h(all,stamp),workingBreakCredit:workingBreakCreditSinceDailyRest(all,stamp)

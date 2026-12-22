@@ -2,14 +2,14 @@
   "expo": {
     "name": "TachoRO",
     "slug": "tachoro",
-    "version": "1.0.3",
+    "version": "1.0.4",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "newArchEnabled": true,
     "icon": "./assets/icon.png",
     "android": {
       "package": "ro.tachoro.app",
-      "versionCode": 4,
+      "versionCode": 5,
       "permissions": [
         "ACCESS_COARSE_LOCATION",
         "ACCESS_FINE_LOCATION",
@@ -26,11 +26,14 @@
       }
     },
     "plugins": [
-      ["expo-location", {
-        "isAndroidBackgroundLocationEnabled": true,
-        "isAndroidForegroundServiceEnabled": true,
-        "locationAlwaysAndWhenInUsePermission": "TachoRO folosește locația pentru a înregistra activitatea și când aplicația este în fundal."
-      }],
+      [
+        "expo-location",
+        {
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true,
+          "locationAlwaysAndWhenInUsePermission": "TachoRO folosește locația pentru a înregistra activitatea și când aplicația este în fundal."
+        }
+      ],
       "expo-notifications"
     ],
     "extra": {}

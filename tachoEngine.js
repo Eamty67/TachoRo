@@ -1,19 +1,158 @@
-// TachoRO legal-time calculation core. Durations are milliseconds.
-const HOUR=3600000,DAY=24*HOUR;
-const ordered=items=>(Array.isArray(items)?items:[]).filter(x=>Number.isFinite(x?.start)&&['drive','work','available','rest','stationary'].includes(x.type)).map(x=>({...x,end:Number.isFinite(x.end)?Math.max(x.start,x.end):undefined})).sort((a,b)=>a.start-b.start);
-const endAt=(x,t)=>Number.isFinite(x.end)?x.end:t;
-const durationOf=(x,t)=>Math.max(0,endAt(x,t)-x.start);
-export function overlapDuration(items,type,from,to,stamp=to){return ordered(items).reduce((s,x)=>x.type===type?s+Math.max(0,Math.min(endAt(x,stamp),to)-Math.max(x.start,from)):s,0);}
-function restRuns(items,stamp){const out=[];for(const x of ordered(items).filter(x=>x.type==='rest')){const end=endAt(x,stamp),last=out[out.length-1];if(last&&x.start<=last.end){last.end=Math.max(last.end,end);}else out.push({start:x.start,end});}return out;}
-export function drivingTimeSinceBreak(items,stamp){let driving=0,first15=false;for(const x of ordered(items)){const d=durationOf(x,stamp);if(x.type==='drive'){driving+=d;continue;}if(x.type!=='rest')continue;if(d>=45*60000){driving=0;first15=false;}else if(first15&&d>=30*60000){driving=0;first15=false;}else if(!first15&&d>=15*60000)first15=true;}return driving;}
-// 11h continuous, 9-11h reduced, or 3h uninterrupted + later 9h uninterrupted.
-export function qualifyingDailyRests(items,stamp=Date.now()){const runs=restRuns(items,stamp).filter(r=>r.end<=stamp),out=[];for(let i=0;i<runs.length;i++){const r=runs[i],d=r.end-r.start;if(d>=9*HOUR){out.push({start:r.start,end:r.end,duration:d,split:false,reduced:d<11*HOUR});continue;}if(d<3*HOUR)continue;const second=runs.slice(i+1).find(n=>n.start>=r.end&&n.start-r.end<=24*HOUR&&n.end-n.start>=9*HOUR);if(second)out.push({start:r.start,end:second.end,duration:d+second.end-second.start,elapsed:second.end-r.start,split:true,reduced:false,firstEnd:r.end,secondStart:second.start});}return out.sort((a,b)=>a.end-b.end);}
-export function lastQualifyingDailyRest(items,stamp=Date.now()){const a=qualifyingDailyRests(items,stamp);return a.length?a[a.length-1]:null;}
-export function drivingByLocalDay(items,stamp,dayStart){const totals=new Map();for(const x of ordered(items)){if(x.type!=='drive')continue;const end=endAt(x,stamp);let cursor=x.start;while(cursor<end){const day=dayStart(cursor),partEnd=Math.min(end,day+DAY);totals.set(day,(totals.get(day)||0)+Math.max(0,partEnd-cursor));cursor=partEnd;}}return totals;}
-export function currentDailyDriving(items,stamp){const all=ordered(items),last=lastQualifyingDailyRest(all,stamp),from=last?last.end:(all[0]?.start??stamp);return overlapDuration(all,'drive',from,stamp,stamp);}
-export function extendedDailyPeriodsThisWeek(items,stamp,weekStart){const all=ordered(items),week=weekStart(stamp),starts=[all[0]?.start??stamp,...qualifyingDailyRests(all,stamp).map(x=>x.end).filter(t=>t<=stamp)],unique=[...new Set(starts)].sort((a,b)=>a-b);let count=0;for(let i=0;i<unique.length;i++){const from=unique[i],to=unique[i+1]??stamp;if(from>=week&&from<=stamp&&overlapDuration(all,'drive',from,to,stamp)>9*HOUR)count++;}return count;}
-export function weeklyRestPeriods(items,stamp=Date.now()){return restRuns(items,stamp).filter(r=>r.end<=stamp&&r.end-r.start>=24*HOUR).map(r=>({start:r.start,end:r.end,duration:r.end-r.start,reduced:r.end-r.start<45*HOUR,compensationMs:Math.max(0,45*HOUR-(r.end-r.start))})).sort((a,b)=>a.end-b.end);}
-export function weeklyCompensationLedger(items,stamp=Date.now(),weekStartFn=t=>{const d=new Date(t);d.setHours(0,0,0,0);d.setDate(d.getDate()-((d.getDay()+6)%7));return d.getTime();}){return weeklyRestPeriods(items,stamp).filter(r=>r.reduced).map(r=>({restStart:r.start,restEnd:r.end,owedMs:r.compensationMs,dueAt:weekStartFn(r.start)+28*DAY-1,overdue:stamp>weekStartFn(r.start)+28*DAY-1,settled:false}));}
-export function calculateDrivingStats(items,stamp,dayStart,weekStart){const week=weekStart(stamp);return {today:overlapDuration(items,'drive',dayStart(stamp),stamp,stamp),week:overlapDuration(items,'drive',week,stamp,stamp),fortnight:overlapDuration(items,'drive',week-7*DAY,stamp,stamp),sinceBreak:drivingTimeSinceBreak(items,stamp),currentDaily:currentDailyDriving(items,stamp),extendedPeriodsThisWeek:extendedDailyPeriodsThisWeek(items,stamp,weekStart)};}
-export function workingTimeSinceBreak(items,stamp){let work=0,breakParts=0;for(const x of ordered(items)){const d=durationOf(x,stamp);if(x.type==='drive'||x.type==='work'){work+=d;continue;}if(x.type==='rest'&&d>=15*60000){breakParts+=d;const required=work>9*HOUR?45*60000:30*60000;if(breakParts>=required){work=0;breakParts=0;}}}return work;}
-export function analyzeCompliance(items,stamp,weekStartFn){const all=ordered(items),week=weekStartFn(stamp),daily=currentDailyDriving(all,stamp),weekly=weeklyRestPeriods(all,stamp),lastWeekly=weekly[weekly.length-1]||null,lastDaily=lastQualifyingDailyRest(all,stamp),extensions=extendedDailyPeriodsThisWeek(all,stamp,weekStartFn);return {drivingSinceBreak:drivingTimeSinceBreak(all,stamp),workingSinceBreak:workingTimeSinceBreak(all,stamp),dailyDriving:daily,weeklyDriving:overlapDuration(all,'drive',week,stamp,stamp),fortnightDriving:overlapDuration(all,'drive',week-7*DAY,stamp,stamp),extensionsUsed:extensions,extensionsRemaining:Math.max(0,2-extensions),dailyRest:lastDaily,dailyRestDeadline:lastDaily?lastDaily.end+24*HOUR:null,weeklyRest:lastWeekly,weeklyRestDeadline:lastWeekly?lastWeekly.end+6*DAY:null,weeklyCompensations:weeklyCompensationLedger(all,stamp,weekStartFn)};}
+// TachoRO compliance engine. All durations are milliseconds.
+// This is an advisory calculator; missing/imported activities and national exceptions must be checked.
+const H=3600000, M=60000, D=24*H;
+const TYPES=new Set(['drive','work','available','rest','stationary']);
+const norm=items=>(Array.isArray(items)?items:[])
+ .filter(x=>x&&Number.isFinite(x.start)&&TYPES.has(x.type))
+ .map(x=>({...x,end:Number.isFinite(x.end)?Math.max(x.start,x.end):undefined}))
+ .sort((a,b)=>a.start-b.start);
+const endOf=(x,now)=>Number.isFinite(x.end)?x.end:now;
+const duration=(x,now)=>Math.max(0,endOf(x,now)-x.start);
+export function overlapDuration(items,type,from,to,stamp=to){
+ return norm(items).reduce((sum,x)=>x.type===type?sum+Math.max(0,Math.min(endOf(x,stamp),to)-Math.max(x.start,from)):sum,0);
+}
+export function restRuns(items,stamp=Date.now()){
+ const runs=[];
+ for(const x of norm(items).filter(x=>x.type==='rest')){
+  const end=endOf(x,stamp),last=runs[runs.length-1];
+  if(last&&x.start<=last.end){last.end=Math.max(last.end,end);last.parts.push(x);}
+  else runs.push({start:x.start,end,parts:[x]});
+ }
+ return runs;
+}
+function isBreakRun(r){return r.end-r.start>=15*M;}
+export function drivingTimeSinceBreak(items,stamp=Date.now()){
+ let driving=0,first15=false;
+ for(const x of norm(items)){
+  const d=duration(x,stamp);
+  if(x.type==='drive'){driving+=d;continue;}
+  if(x.type!=='rest'||!isBreakRun({start:x.start,end:endOf(x,stamp)}))continue;
+  if(d>=45*M){driving=0;first15=false;}
+  else if(first15&&d>=30*M){driving=0;first15=false;}
+  else if(!first15&&d>=15*M)first15=true;
+ }
+ return driving;
+}
+export function qualifyingDailyRests(items,stamp=Date.now()){
+ const runs=restRuns(items,stamp).filter(r=>r.end<=stamp),out=[];
+ for(let i=0;i<runs.length;i++){
+  const r=runs[i],d=r.end-r.start;
+  if(d>=11*H){out.push({start:r.start,end:r.end,duration:d,split:false,reduced:false});continue;}
+  if(d>=9*H){out.push({start:r.start,end:r.end,duration:d,split:false,reduced:true});continue;}
+  if(d<3*H)continue;
+  const second=runs.slice(i+1).find(n=>n.start>=r.end&&n.start-r.end<=24*H&&n.end-n.start>=9*H);
+  if(second)out.push({start:r.start,end:second.end,duration:d+second.end-second.start,elapsed:second.end-r.start,split:true,reduced:false,firstEnd:r.end,secondStart:second.start});
+ }
+ return out.sort((a,b)=>a.end-b.end);
+}
+export function lastQualifyingDailyRest(items,stamp=Date.now()){
+ const a=qualifyingDailyRests(items,stamp);return a.length?a[a.length-1]:null;
+}
+export function currentDailyDriving(items,stamp=Date.now()){
+ const all=norm(items),last=lastQualifyingDailyRest(all,stamp),from=last?last.end:(all[0]?.start??stamp);
+ return overlapDuration(all,'drive',from,stamp,stamp);
+}
+export function extendedDailyPeriodsThisWeek(items,stamp=Date.now(),weekStartFn=t=>{const d=new Date(t);d.setHours(0,0,0,0);d.setDate(d.getDate()-((d.getDay()+6)%7));return d.getTime();}){
+ const all=norm(items),week=weekStartFn(stamp),rests=qualifyingDailyRests(all,stamp);
+ const boundaries=[all[0]?.start??stamp,...rests.map(x=>x.end).filter(t=>t<=stamp)];
+ const unique=[...new Set(boundaries)].sort((a,b)=>a-b);let count=0;
+ for(let i=0;i<unique.length;i++){
+  const from=unique[i],to=unique[i+1]??stamp;
+  if(from>=week&&from<=stamp&&overlapDuration(all,'drive',from,to,stamp)>9*H)count++;
+ }
+ return count;
+}
+export function weeklyRestPeriods(items,stamp=Date.now()){
+ return restRuns(items,stamp).filter(r=>r.end<=stamp&&r.end-r.start>=24*H)
+ .map(r=>({start:r.start,end:r.end,duration:r.end-r.start,reduced:r.end-r.start<45*H,compensationMs:Math.max(0,45*H-(r.end-r.start))}))
+ .sort((a,b)=>a.end-b.end);
+}
+export function weeklyCompensationLedger(items,stamp=Date.now(),weekStartFn=t=>{const d=new Date(t);d.setHours(0,0,0,0);d.setDate(d.getDate()-((d.getDay()+6)%7));return d.getTime();}){
+ const runs=restRuns(items,stamp).filter(r=>r.end<=stamp);
+ const debts=[];
+ for(const r of runs){
+  const d=r.end-r.start;
+  // A later rest of at least 9h may carry compensation above its own 9h minimum.
+  let surplus=d>=9*H?d-9*H:0;
+  for(const debt of debts.filter(x=>!x.settled&&x.restEnd<r.start).sort((a,b)=>a.dueAt-b.dueAt)){
+   if(surplus<=0)break;
+   const used=Math.min(surplus,debt.remainingMs);
+   debt.remainingMs-=used;surplus-=used;
+   if(debt.remainingMs<=0){debt.settled=true;debt.settledAt=r.end;}
+  }
+  // Only a qualifying weekly rest creates a weekly-rest compensation debt.
+  if(d>=24*H&&d<45*H){
+   const startWeek=weekStartFn(r.start),dueAt=weekStartFn(startWeek+21*D)+7*D-1;
+   debts.push({restStart:r.start,restEnd:r.end,owedMs:45*H-d,remainingMs:45*H-d,dueAt,overdue:stamp>dueAt,settled:false});
+  }
+ }
+ return debts;
+}
+export function workingTimeSinceBreak(items,stamp=Date.now()){
+ let work=0,breakCredit=0;
+ for(const x of norm(items)){
+  const d=duration(x,stamp);
+  if(x.type==='drive'||x.type==='work'){work+=d;continue;}
+  if(x.type==='rest'&&d>=15*M){
+   breakCredit+=d;
+   // At least 30 minutes in qualifying portions resets a six-hour work spell.
+   if(work>=6*H&&breakCredit>=30*M){work=0;breakCredit=0;}
+  }
+ }
+ return work;
+}
+export function totalWorkingTime(items,from,to,stamp=to){
+ const all=norm(items);return ['drive','work'].reduce((sum,type)=>sum+overlapDuration(all,type,from,to,stamp),0);
+}
+export function weeklyWorkingTime(items,stamp=Date.now(),weekStartFn=t=>{const d=new Date(t);d.setHours(0,0,0,0);d.setDate(d.getDate()-((d.getDay()+6)%7));return d.getTime();}){
+ const start=weekStartFn(stamp);return totalWorkingTime(items,start,stamp,stamp);
+}
+export function rollingFourMonthWorkingTime(items,stamp=Date.now()){
+ const from=new Date(stamp);from.setMonth(from.getMonth()-4);
+ const start=from.getTime(),total=totalWorkingTime(items,start,stamp,stamp);
+ const weeks=Math.max(1,(stamp-start)/(7*D));
+ return {totalMs:total,weeks,averagePerWeekMs:total/weeks,limitMs:48*H};
+}
+function overlapsNightWindow(start,end,nightStart=0,nightEnd=4){
+ let total=0,cursor=start;
+ const ns=Math.max(0,Math.min(23,nightStart))*H,ne=Math.max(1,Math.min(24,nightEnd))*H;
+ if(ne<=ns)return 0;
+ while(cursor<end){
+  const day=new Date(cursor);day.setHours(0,0,0,0);
+  const a=day.getTime()+ns,b=day.getTime()+ne;
+  total+=Math.max(0,Math.min(end,b)-Math.max(cursor,a));
+  cursor=day.getTime()+D;
+ }
+ return total;
+}
+export function nightWorkInRolling24h(items,stamp=Date.now(),nightStart=0,nightEnd=4){
+ const from=stamp-D;let total=0;
+ for(const x of norm(items)){
+  if(x.type!=='drive'&&x.type!=='work')continue;
+  total+=overlapsNightWindow(Math.max(from,x.start),Math.min(stamp,endOf(x,stamp)),nightStart,nightEnd);
+ }
+ return total;
+}
+export function drivingByLocalDay(items,stamp,dayStartFn=t=>{const d=new Date(t);d.setHours(0,0,0,0);return d.getTime();}){
+ const totals=new Map();
+ for(const x of norm(items).filter(x=>x.type==='drive')){
+  const end=endOf(x,stamp);let cursor=x.start;
+  while(cursor<end){const day=dayStartFn(cursor),partEnd=Math.min(end,day+D);totals.set(day,(totals.get(day)||0)+Math.max(0,partEnd-cursor));cursor=partEnd;}
+ }
+ return totals;
+}
+export function analyzeCompliance(items,stamp=Date.now(),weekStartFn=t=>{const d=new Date(t);d.setHours(0,0,0,0);d.setDate(d.getDate()-((d.getDay()+6)%7));return d.getTime();}){
+ const all=norm(items),week=weekStartFn(stamp),daily=currentDailyDriving(all,stamp),weekly=weeklyRestPeriods(all,stamp);
+ const lastWeekly=weekly[weekly.length-1]||null,lastDaily=lastQualifyingDailyRest(all,stamp);
+ const debts=weeklyCompensationLedger(all,stamp,weekStartFn),workWeek=weeklyWorkingTime(all,stamp,weekStartFn),rolling=rollingFourMonthWorkingTime(all,stamp);
+ return {
+  drivingSinceBreak:drivingTimeSinceBreak(all,stamp),workingSinceBreak:workingTimeSinceBreak(all,stamp),
+  dailyDriving:daily,weeklyDriving:overlapDuration(all,'drive',week,stamp,stamp),
+  fortnightDriving:overlapDuration(all,'drive',week-7*D,stamp,stamp),
+  extensionsUsed:extendedDailyPeriodsThisWeek(all,stamp,weekStartFn),
+  dailyRest:lastDaily,dailyRestDeadline:lastDaily?lastDaily.end+24*H:null,
+  weeklyRest:lastWeekly,weeklyRestDeadline:lastWeekly?lastWeekly.end+6*D:null,
+  weeklyCompensations:debts,weeklyWorking:workWeek,rollingFourMonthAverage:rolling.averagePerWeekMs,
+  nightWorkRolling24h:nightWorkInRolling24h(all,stamp)
+ };
+}

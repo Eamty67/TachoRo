@@ -5,7 +5,8 @@
   "main": "node_modules/expo/AppEntry.js",
   "scripts": {
     "start": "expo start",
-    "android": "expo run:android"
+    "android": "expo run:android",
+    "test": "node --test"
   },
   "dependencies": {
     "@react-native-async-storage/async-storage": "2.2.0",
@@ -16,7 +17,12 @@
     "react": "19.1.0",
     "react-native": "0.81.5",
     "expo-task-manager": "~14.0.8",
-    "expo-speech": "~14.0.7"
+    "expo-speech": "~14.0.7",
+    "dddparser": "^0.2.1",
+    "expo-document-picker": "~14.0.7",
+    "expo-file-system": "~19.0.17",
+    "expo-print": "~15.0.7",
+    "expo-sharing": "~14.0.7"
   },
   "devDependencies": {
     "@babel/core": "^7.25.2",

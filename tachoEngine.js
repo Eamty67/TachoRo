@@ -34,14 +34,22 @@ export function drivingTimeSinceBreak(items,stamp=Date.now()){
  return driving;
 }
 export function qualifyingDailyRests(items,stamp=Date.now()){
- const runs=restRuns(items,stamp).filter(r=>r.end<=stamp&&r.parts.every(x=>Number.isFinite(x.end))),out=[];
+ const runs=restRuns(items,stamp).filter(r=>r.end<=stamp&&r.parts.every(x=>Number.isFinite(x.end))),out=[],usedAsSplitSecond=new Set();
  for(let i=0;i<runs.length;i++){
+  if(usedAsSplitSecond.has(i))continue;
   const r=runs[i],d=r.end-r.start;
   if(d>=11*H){out.push({start:r.start,end:r.end,duration:d,split:false,reduced:false});continue;}
   if(d>=9*H){out.push({start:r.start,end:r.end,duration:d,split:false,reduced:true});continue;}
   if(d<3*H)continue;
-  const second=runs.slice(i+1).find(n=>n.start>=r.end&&n.start-r.end<=24*H&&n.end-n.start>=9*H);
-  if(second)out.push({start:r.start,end:second.end,duration:d+second.end-second.start,elapsed:second.end-r.start,split:true,reduced:false,firstEnd:r.end,secondStart:second.start});
+  let secondIndex=-1;
+  for(let j=i+1;j<runs.length;j++){
+   const n=runs[j];
+   if(n.start>=r.end&&n.start-r.end<=24*H&&n.end-n.start>=9*H){secondIndex=j;break;}
+  }
+  if(secondIndex>=0){
+   const second=runs[secondIndex];usedAsSplitSecond.add(secondIndex);
+   out.push({start:r.start,end:second.end,duration:d+second.end-second.start,elapsed:second.end-r.start,split:true,reduced:false,firstEnd:r.end,secondStart:second.start});
+  }
  }
  return out.sort((a,b)=>a.end-b.end);
 }

@@ -6,7 +6,7 @@ import * as TaskManager from 'expo-task-manager';
 import * as Notifications from 'expo-notifications';
 import * as Speech from 'expo-speech';
 import { StatusBar } from 'expo-status-bar';
-import { drivingTimeSinceBreak, workingTimeSinceBreak, currentDailyDriving, extendedDailyPeriodsThisWeek } from './tachoEngine';
+import { drivingTimeSinceBreak, workingTimeSinceBreak, currentDailyDriving, extendedDailyPeriodsThisWeek, lastQualifyingDailyRest } from './tachoEngine';
 
 Notifications.setNotificationHandler({handleNotification: async () => ({shouldShowAlert:true,shouldPlaySound:true,shouldSetBadge:false})});
 const KEY='tachoro_state_v2', H=3600000, DAY=24*H;
@@ -84,7 +84,7 @@ async function runBackgroundAlerts(state, stamp) {
   const fortnightDrive = duration('drive', twoWeeks, stamp);
   const extensionsLeft = Math.max(0, 2 - extendedDailyPeriodsThisWeek(all, stamp, weekStart));
   const rests = all.filter(item => item.type === 'rest' && item.end && item.end > item.start).sort((a,b)=>a.start-b.start);
-  const lastQualifyingRest = rests.filter(item => item.end-item.start >= 9*H).slice(-1)[0];
+  const lastQualifyingRest = lastQualifyingDailyRest(all, stamp);
   const lastWeeklyRest = rests.filter(item => item.end-item.start >= 24*H).slice(-1)[0];
   const dailyRestDeadline = lastQualifyingRest ? lastQualifyingRest.end + 24*H : null;
   const weeklyDeadline = lastWeeklyRest ? lastWeeklyRest.end + 6*DAY : null;
@@ -196,7 +196,7 @@ const extendedDays=useMemo(()=>extendedDailyPeriodsThisWeek(all,tick,weekStart),
 const extensionsLeft=Math.max(0,2-extendedDays),maxDailyRemaining=Math.max(0,(9+(extensionsLeft>0?1:0))*H-currentDailyDrive);
 const completedRests=useMemo(()=>sorted(all.filter(s=>s.type==='rest'&&s.end&&s.end>s.start)),[all]);
 const dailyRests=completedRests.filter(s=>s.end-s.start>=9*H&&s.end-s.start<24*H),weeklyRests=completedRests.filter(s=>s.end-s.start>=24*H);
-const lastDailyRest=dailyRests[dailyRests.length-1],lastWeeklyRest=weeklyRests[weeklyRests.length-1],lastQualifyingRest=completedRests.filter(s=>s.end-s.start>=9*H).slice(-1)[0],dailyRestDeadline=lastQualifyingRest?lastQualifyingRest.end+24*H:null,dailyRestDue=dailyRestDeadline?dailyRestDeadline-tick:null,currentRest=active?.type==='rest'?tick-active.start:0;
+const lastDailyRest=dailyRests[dailyRests.length-1],lastWeeklyRest=weeklyRests[weeklyRests.length-1],lastQualifyingRest=lastQualifyingDailyRest(all,tick),dailyRestDeadline=lastQualifyingRest?lastQualifyingRest.end+24*H:null,dailyRestDue=dailyRestDeadline?dailyRestDeadline-tick:null,currentRest=active?.type==='rest'?tick-active.start:0;
 const currentWeekRest=durationAt(all,'rest',week,tick),weeklyDeadline=lastWeeklyRest?lastWeeklyRest.end+6*DAY:null,weeklyDue=weeklyDeadline?weeklyDeadline-tick:null;
 const reducedWeekly=lastWeeklyRest?lastWeeklyRest.end-lastWeeklyRest.start<45*H:null,compensationDue=lastWeeklyRest&&reducedWeekly?lastWeeklyRest.end+21*DAY:null;
 const notify=async(title,body,key)=>{if(alerted[key])return;setAlerted(v=>({...v,[key]:true}));Alert.alert('⚠ '+title,body);const mode=alertMode;const useVoice=mode==='voice'||mode==='voice_vibrate'||key==='rest45_15'||key==='rest45_45'||key.startsWith('test-');const useVibration=vibrationOn&&(mode==='vibrate'||mode==='voice_vibrate'||mode==='vibrate_beep');const useBeep=mode==='beep'||mode==='vibrate_beep'||key==='rest45_15'||key==='rest45_45';if(useVibration)Vibration.vibrate([0,800,250,800,250,800]);const spoken=useVoice?await speakRomanian(body):false;if(key.startsWith('test-')&&!spoken)Alert.alert('Vocea nu este disponibilă','Verifică motorul Text-to-Speech și instalează vocea în limba română din setările Android.');if(key!=='rest45_15'&&key!=='rest45_45'){try{const channelId=useBeep?'tachoro-sound':useVibration?'tachoro-vibrate':'tachoro-silent';await Notifications.scheduleNotificationAsync({content:{title,body,sound:useBeep?'default':false,channelId},trigger:null});}catch(e){Alert.alert(title,body);}}};

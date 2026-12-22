@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {drivingTimeSinceBreak,workingTimeSinceBreak,qualifyingDailyRests,weeklyCompensationLedger,weeklyWorkingTime,nightWorkInRolling24h,workingBreakCreditSinceDailyRest,weeklyRestPeriods,extendedDailyPeriodsThisWeek} from './tachoEngine.js';
+import {drivingTimeSinceBreak,workingTimeSinceBreak,qualifyingDailyRests,weeklyCompensationLedger,weeklyWorkingTime,nightWorkInRolling24h,workingBreakCreditSinceDailyRest,weeklyRestPeriods,extendedDailyPeriodsThisWeek} from '../tachoEngine.js';
 const H=3600000,M=60000,D=24*H,base=Date.UTC(2026,0,5);
 const seg=(type,a,b,extra={})=>({type,start:base+a,end:base+b,...extra});
 const monday=t=>{const d=new Date(t);d.setUTCHours(0,0,0,0);d.setUTCDate(d.getUTCDate()-((d.getUTCDay()+6)%7));return d.getTime();};

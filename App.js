@@ -87,6 +87,9 @@ async function runBackgroundAlerts(state, stamp) {
   const todayDrive = currentDailyDriving(all, stamp);
   const weekDrive = duration('drive', week, stamp);
   const fortnightDrive = duration('drive', twoWeeks, stamp);
+  const workWeek = weeklyWorkingTime(all,stamp,weekStart);
+  const rollingWork = rollingFourMonthWorkingTime(all,stamp);
+  const nightWork = nightWorkInRolling24h(all,stamp,state.nightStartHour??0,state.nightEndHour??4);
   const extensionsLeft = Math.max(0, 2 - extendedDailyPeriodsThisWeek(all, stamp, weekStart));
   const rests = all.filter(item => item.type === 'rest' && item.end && item.end > item.start).sort((a,b)=>a.start-b.start);
   const lastQualifyingRest = lastQualifyingDailyRest(all, stamp);
@@ -99,7 +102,7 @@ async function runBackgroundAlerts(state, stamp) {
     [state.alertBreak !== false && workingSinceBreak >= 5.5*H, 'eu_work_5h30', 'Mai ai 30 de minute până la pauza pentru timpul de muncă', 'Ai acumulat 5 ore și 30 de minute de muncă (condus plus alte activități). În următoarele 30 de minute trebuie să iei o pauză de cel puțin 30 de minute.'],
     [state.alertBreak !== false && workingSinceBreak >= 6*H, 'eu_work_6h', 'Pauză obligatorie pentru timpul de muncă', 'Ai depășit 6 ore de muncă fără pauza necesară. Oprește în siguranță și ia o pauză de cel puțin 30 de minute. Dacă timpul total de muncă ajunge la peste 9 ore, pauza necesară este de cel puțin 45 de minute.'],
     [state.alertBreak !== false && workingSinceBreak >= 9*H, 'eu_work_9h', 'Pauză de 45 de minute necesară', 'Ai depășit 9 ore de muncă. Asigură-te că ai efectuat pauzele necesare, în total cel puțin 45 de minute, în perioade de minimum 15 minute.'],
-    [state.alertBreak !== false && drivingSinceBreak >= 4*H, 'eu_drive_4h', 'Mai ai 30 de minute până la pauza obligatorie', 'Ai condus 4 ore. În maximum 30 de minute trebuie să începi pauza regulamentară de 45 de minute. Caută un loc sigur pentru oprire.'],
+    [state.alertBreak !== false && drivingSinceBreak >= 4.25*H, 'eu_drive_4h15', 'Mai ai 15 minute până la pauza obligatorie', 'Ai condus 4 ore și 15 minute. În 15 minute trebuie să începi pauza de 45 de minute sau schema 15 + 30. Caută un loc sigur pentru oprire.'], 
     [state.alertBreak !== false && drivingSinceBreak >= 4.5*H, 'eu_drive_4h30', 'Limită legală de 4 ore și 30 de minute', 'Oprește conducerea acum. Efectuează pauza de 45 de minute sau, dacă este cazul, partea rămasă conform regulii 15 plus 30 de minute.'],
     [active?.type === 'rest' && active?.break45 && stamp-active.start >= 15*60000, 'rest45_15', 'Pauza de 45 de minute — 15 minute', 'Au trecut 15 minute din pauză. Continuă repausul până la 45 de minute.'],
     [active?.type === 'rest' && active?.break45 && stamp-active.start >= 45*60000, 'rest45_45', 'Pauza de 45 de minute completă', 'Au trecut 45 de minute. Pauza este completă și poți continua activitatea.'],
@@ -111,6 +114,12 @@ async function runBackgroundAlerts(state, stamp) {
     [state.alertWeekly !== false && weekDrive >= 56*H, 'eu_week_56h', 'Limită săptămânală de 56 de ore atinsă', 'Oprește conducerea. Ai atins limita maximă de 56 de ore într-o săptămână.'],
     [state.alertWeekly !== false && fortnightDrive >= 89.5*H, 'eu_fortnight_89h30', 'Mai ai 30 de minute până la limita de două săptămâni', 'Ai condus 89 de ore și 30 de minute în două săptămâni. Limita este de 90 de ore.'],
     [state.alertWeekly !== false && fortnightDrive >= 90*H, 'eu_fortnight_90h', 'Limită de 90 de ore în două săptămâni atinsă', 'Oprește conducerea. Ai atins limita maximă de 90 de ore în două săptămâni consecutive.'],
+    [state.alertWeekly !== false && workWeek >= 59.5*H, 'eu_work_week_59h30', 'Mai ai 30 de minute până la limita săptămânală de muncă', 'Ai acumulat 59 de ore și 30 de minute de muncă. Limita maximă este 60 de ore.'],
+    [state.alertWeekly !== false && workWeek >= 60*H, 'eu_work_week_60h', 'Limită săptămânală de muncă atinsă', 'Ai atins 60 de ore de muncă în săptămâna curentă.'],
+    [state.alertWeekly !== false && rollingWork.averagePerWeekMs >= 47.5*H, 'eu_work_avg_47h30', 'Te apropii de media maximă de 48h', 'Media timpului de muncă pe ultimele patru luni a ajuns la 47 ore și 30 de minute pe săptămână.'],
+    [state.alertWeekly !== false && rollingWork.averagePerWeekMs >= 48*H, 'eu_work_avg_48h', 'Media maximă de 48h a fost atinsă', 'Media timpului de muncă pe ultimele patru luni a ajuns la 48 de ore pe săptămână.'],
+    [state.alertWeekly !== false && nightWork >= 9.5*H, 'eu_night_9h30', 'Mai ai 30 de minute până la limita muncii de noapte', 'Ai acumulat 9 ore și 30 de minute de muncă în intervalul de noapte configurat în ultimele 24 de ore.'],
+    [state.alertWeekly !== false && nightWork >= 10*H, 'eu_night_10h', 'Limită de 10 ore pentru munca de noapte', 'Ai atins 10 ore de muncă în intervalul de noapte configurat în ultimele 24 de ore.'], 
     [state.alertDaily !== false && dailyRestDue !== null && dailyRestDue <= 45*60000 && dailyRestDue > 0, 'eu_daily_rest_due', 'Se apropie termenul repausului zilnic', 'Mai ai cel mult 45 de minute până la termenul de 24 de ore pentru începerea repausului zilnic. Începe repausul necesar, conform situației tale.'],
     [state.alertWeekly !== false && weeklyDue !== null && weeklyDue <= 24*H && weeklyDue > 0, 'eu_weekly_rest_due', 'Se apropie termenul repausului săptămânal', 'Se apropie termenul de 6 perioade consecutive de 24 de ore pentru începerea repausului săptămânal. Planifică oprirea și repausul.']
   ];
@@ -120,7 +129,7 @@ async function runBackgroundAlerts(state, stamp) {
     alerted[key] = true;
     const useVoice = mode === 'voice' || mode === 'voice_vibrate' || key === 'rest45_15' || key === 'rest45_45';
     const useVibration = state.vibrationOn !== false && (mode === 'vibrate' || mode === 'voice_vibrate' || mode === 'vibrate_beep');
-    const useBeep = mode === 'beep' || mode === 'vibrate_beep' || useVoice;
+    const useBeep = mode === 'beep' || mode === 'vibrate_beep';
     const channelId = useBeep ? 'tachoro-sound' : useVibration ? 'tachoro-vibrate' : 'tachoro-silent';
     if(key!=='rest45_15'&&key!=='rest45_45'){
       try { await Notifications.scheduleNotificationAsync({content:{title,body,sound:useBeep?'default':false,channelId,priority:Notifications.AndroidNotificationPriority.MAX},trigger:null}); } catch(e){}
@@ -134,16 +143,16 @@ async function runBackgroundAlerts(state, stamp) {
 }
 
 TaskManager.defineTask(BACKGROUND_TASK, async ({data,error})=>{
-  if(error||!data?.locations?.length)return;
+  if(error)return;
   try{
     const raw=await AsyncStorage.getItem(KEY);
     const state=raw?JSON.parse(raw):{};
-    const loc=data.locations[data.locations.length-1];
-    const speed=Math.max(0,loc.coords?.speed||0);
-    const stamp=loc.timestamp||Date.now();
+    const loc=data?.locations?.length?data.locations[data.locations.length-1]:null;
+    const speed=loc?Math.max(0,loc.coords?.speed||0):0;
+    const stamp=loc?.timestamp||Date.now();
     state.backgroundLastSeen=stamp;
-    state.lastBackgroundLocation={latitude:loc.coords?.latitude,longitude:loc.coords?.longitude,speed,at:stamp};
-    if(state.auto===true && state.cardIn===true && state.active?.source!=='CARD_SCOS_REPAUS_BLOCAT'){
+    if(loc)state.lastBackgroundLocation={latitude:loc.coords?.latitude,longitude:loc.coords?.longitude,speed,at:stamp};
+    if(loc&&state.auto===true && state.cardIn===true && state.active?.source!=='CARD_SCOS_REPAUS_BLOCAT'){
       const trip=state.gpsTrip||{distanceM:0,maxSpeedMps:0,lastSpeedMps:0,movingMs:0,stationaryMs:0};
       const previous=state.gpsLastPoint;
       const accuracy=Number(loc.coords?.accuracy);

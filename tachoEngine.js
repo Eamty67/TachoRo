@@ -62,6 +62,12 @@ export function extendedDailyPeriodsThisWeek(items,stamp=Date.now(),weekStartFn=
  }
  return count;
 }
+export function reducedDailyRestsSinceWeekly(items,stamp=Date.now()){
+ const daily=qualifyingDailyRests(items,stamp),weekly=weeklyRestPeriods(items,stamp);
+ const lastWeekly=weekly[weekly.length-1];
+ const from=lastWeekly?lastWeekly.end:-Infinity;
+ return daily.filter(r=>r.reduced&&r.start>=from).length;
+}
 export function weeklyRestPeriods(items,stamp=Date.now()){
  return restRuns(items,stamp).filter(r=>r.end<=stamp&&r.end-r.start>=24*H)
  .map(r=>({start:r.start,end:r.end,duration:r.end-r.start,reduced:r.end-r.start<45*H,compensationMs:Math.max(0,45*H-(r.end-r.start))}))
@@ -152,7 +158,7 @@ export function analyzeCompliance(items,stamp=Date.now(),weekStartFn=t=>{const d
   extensionsUsed:extendedDailyPeriodsThisWeek(all,stamp,weekStartFn),
   dailyRest:lastDaily,dailyRestDeadline:lastDaily?lastDaily.end+24*H:null,
   weeklyRest:lastWeekly,weeklyRestDeadline:lastWeekly?lastWeekly.end+6*D:null,
-  weeklyCompensations:debts,weeklyWorking:workWeek,rollingFourMonthAverage:rolling.averagePerWeekMs,
+  weeklyCompensations:debts,reducedDailyRestsSinceWeekly:reducedDailyRestsSinceWeekly(all,stamp),weeklyWorking:workWeek,rollingFourMonthAverage:rolling.averagePerWeekMs,
   nightWorkRolling24h:nightWorkInRolling24h(all,stamp)
  };
 }

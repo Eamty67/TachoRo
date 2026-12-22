@@ -142,6 +142,40 @@ async function runBackgroundAlerts(state, stamp) {
   }
 }
 
+async function scheduleComplianceAlarms(state,stamp=Date.now()){
+ try{
+  const existing=await Notifications.getAllScheduledNotificationsAsync();
+  for(const item of existing){if(item.content?.data?.tachoroComplianceAlarm===true)try{await Notifications.cancelScheduledNotificationAsync(item.identifier);}catch(e){}}
+  const sessions=Array.isArray(state.sessions)?state.sessions:[];
+  const active=state.active||null,all=active?[...sessions,active]:sessions;
+  const mode=state.alertMode||'voice_vibrate';
+  const beep=mode==='beep'||mode==='vibrate_beep';
+  const vibrate=state.vibrationOn!==false&&(mode==='vibrate'||mode==='voice_vibrate'||mode==='vibrate_beep');
+  const channelId=beep?'tachoro-sound':vibrate?'tachoro-vibrate':'tachoro-silent';
+  const schedule=async(ms,key,title,body)=>{
+   if(!Number.isFinite(ms)||ms<60000)return;
+   try{await Notifications.scheduleNotificationAsync({content:{title,body,sound:beep?'default':false,channelId,priority:Notifications.AndroidNotificationPriority.MAX,data:{tachoroComplianceAlarm:true,key}},trigger:{type:Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,seconds:Math.max(1,Math.ceil(ms/1000)),channelId}});}catch(e){}
+  };
+  const driving=drivingTimeSinceBreak(all,stamp),work=workingTimeSinceBreak(all,stamp),daily=currentDailyDriving(all,stamp);
+  const week=weekStart(stamp),duration=(type,from,to)=>all.reduce((sum,x)=>x.type===type?sum+Math.max(0,Math.min(x.end||stamp,to)-Math.max(x.start,from)):sum,0);
+  const weekDrive=duration('drive',week,stamp),fortnightDrive=duration('drive',week-7*DAY,stamp);
+  const workWeek=weeklyWorkingTime(all,stamp,weekStart),rolling=rollingFourMonthWorkingTime(all,stamp);
+  const night=nightWorkInRolling24h(all,stamp,state.nightStartHour??0,state.nightEndHour??4);
+  if(active?.type==='drive'){
+   if(state.alertBreak!==false){await schedule(4.25*H-driving,'drive-4h15','Avertizare TachoRO — 4h15 condus','Mai ai 15 minute până la pauza obligatorie de 45 de minute sau schema 15 + 30.');await schedule(4.5*H-driving,'drive-4h30','Avertizare TachoRO — 4h30 condus','Ai ajuns la limita de 4 ore și 30 de minute. Oprește în siguranță.');}
+   if(state.alertDaily!==false){await schedule(8.5*H-daily,'daily-8h30','Avertizare — 8h30 condus zilnic','Mai ai 30 de minute până la limita normală zilnică de 9 ore.');await schedule(9*H-daily,'daily-9h','Avertizare — 9h condus zilnic','Ai ajuns la 9 ore. Verifică dacă ai dreptul la extensie până la 10 ore.');await schedule(10*H-daily,'daily-10h','Limită zilnică extinsă','Ai ajuns la 10 ore de condus. Oprește.');}
+   if(state.alertWeekly!==false){await schedule(56*H-weekDrive,'week-56h','Limită săptămânală de condus','Ai ajuns la limita de 56 de ore de condus în săptămână.');await schedule(90*H-fortnightDrive,'fortnight-90h','Limită de două săptămâni','Ai ajuns la limita de 90 de ore în două săptămâni.');}
+  }
+  if(active?.type==='drive'||active?.type==='work'){
+   if(state.alertBreak!==false){await schedule(5.5*H-work,'work-5h30','Avertizare — 5h30 muncă','Mai ai 30 de minute până la limita de 6 ore de muncă fără pauza necesară.');await schedule(6*H-work,'work-6h','Pauză obligatorie pentru timpul de muncă','Ai ajuns la 6 ore de muncă fără pauza necesară.');}
+   if(state.alertWeekly!==false){await schedule(60*H-workWeek,'work-60h','Limită săptămânală de muncă','Ai ajuns la 60 de ore de muncă în această săptămână.');await schedule(48*H*rolling.weeks-rolling.totalMs,'work-average-48h','Media de 48h muncă','Te apropii de limita medie de 48 de ore pe săptămână în perioada de patru luni.');if(night>0){await schedule(10*H-night,'night-10h','Limită muncă de noapte','Ai ajuns la 10 ore de muncă în ultimele 24 de ore în care ai lucrat în intervalul de noapte configurat.');}}
+   const lastDaily=lastQualifyingDailyRest(all,stamp),lastWeekly=weeklyRestPeriods(all,stamp).slice(-1)[0];
+   if(state.alertDaily!==false&&lastDaily)await schedule(lastDaily.end+24*H-stamp-45*60000,'daily-rest-deadline','Se apropie termenul repausului zilnic','Începe repausul zilnic înainte de expirarea perioadei de 24 de ore.');
+   if(state.alertWeekly!==false&&lastWeekly)await schedule(lastWeekly.end+6*DAY-stamp-24*H,'weekly-rest-deadline','Se apropie termenul repausului săptămânal','Trebuie să începi repausul săptămânal în termenul de 6 perioade de 24 de ore.');
+  }
+ }catch(e){}
+}
+
 TaskManager.defineTask(BACKGROUND_TASK, async ({data,error})=>{
   if(error)return;
   try{
@@ -188,6 +222,7 @@ TaskManager.defineTask(BACKGROUND_TASK, async ({data,error})=>{
       }
     }
     await runBackgroundAlerts(state, stamp);
+    await scheduleComplianceAlarms(state,stamp);
     await AsyncStorage.setItem(KEY,JSON.stringify(state));
   }catch(e){}
 });
@@ -206,9 +241,10 @@ const htmlEscape=value=>String(value??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<'
 export default function App(){
 const [sessions,setSessions]=useState([]),[active,setActive]=useState(null),[tick,setTick]=useState(now()),[auto,setAuto]=useState(false),[gps,setGps]=useState('GPS neactiv'),[gpsTrip,setGpsTrip]=useState({distanceM:0,maxSpeedMps:0,lastSpeedMps:0,movingMs:0,stationaryMs:0}),[loaded,setLoaded]=useState(false),[alerted,setAlerted]=useState({}),[manualHours,setManualHours]=useState('11'),[showManual,setShowManual]=useState(false),[manualStart,setManualStart]=useState(()=>dateInput(now()-11*H)),[manualEnd,setManualEnd]=useState(()=>dateInput(now()));const [showSettings,setShowSettings]=useState(false),[alertMode,setAlertMode]=useState('voice_vibrate'),[vibrationOn,setVibrationOn]=useState(true),[gpsAutoOn,setGpsAutoOn]=useState(true),[alertDaily,setAlertDaily]=useState(true),[alertWeekly,setAlertWeekly]=useState(true),[alertBreak,setAlertBreak]=useState(true);const [cardIn,setCardIn]=useState(false),[backgroundRunning,setBackgroundRunning]=useState(false),[showRestChoice,setShowRestChoice]=useState(false);
 const [dddReport,setDddReport]=useState(null),[editingSession,setEditingSession]=useState(null),[editStart,setEditStart]=useState(''),[editEnd,setEditEnd]=useState(''),[nightStartHour,setNightStartHour]=useState(0),[nightEndHour,setNightEndHour]=useState(4);
-const watch=useRef(null),activeRef=useRef(null),stationaryRef=useRef(null);activeRef.current=active;
+const watch=useRef(null),activeRef=useRef(null),stationaryRef=useRef(null),alarmSignatureRef=useRef('');activeRef.current=active;
 useEffect(()=>{(async()=>{try{const raw=await AsyncStorage.getItem(KEY);if(raw){const d=JSON.parse(raw);setSessions(Array.isArray(d.sessions)?d.sessions:[]);setActive(d.active||null);setGpsTrip(d.gpsTrip||{distanceM:0,maxSpeedMps:0,lastSpeedMps:0,movingMs:0,stationaryMs:0});setCardIn(d.cardIn===true);setAlerted(d.alerted||{});setAlertMode(['voice','beep','vibrate','voice_vibrate','vibrate_beep'].includes(d.alertMode)?d.alertMode:'voice_vibrate');setVibrationOn(d.vibrationOn!==false);setGpsAutoOn(d.gpsAutoOn!==false);setAlertDaily(d.alertDaily!==false);setAlertWeekly(d.alertWeekly!==false);setAlertBreak(d.alertBreak!==false);setAuto(d.auto===true);setDddReport(d.dddReport||null);setNightStartHour(Number.isFinite(d.nightStartHour)?d.nightStartHour:0);setNightEndHour(Number.isFinite(d.nightEndHour)?d.nightEndHour:4);setBackgroundRunning(await Location.hasStartedLocationUpdatesAsync(BACKGROUND_TASK).catch(()=>false));}if(Platform.OS==='android'){await Notifications.setNotificationChannelAsync('tachoro-sound',{name:'Alerte TachoRO – sunet',importance:Notifications.AndroidImportance.MAX,sound:'default',vibrationPattern:[0,500,250,500]});await Notifications.setNotificationChannelAsync('tachoro-vibrate',{name:'Alerte TachoRO – vibrație',importance:Notifications.AndroidImportance.MAX,sound:null,vibrationPattern:[0,500,250,500]});await Notifications.setNotificationChannelAsync('tachoro-silent',{name:'Alerte TachoRO – silențios',importance:Notifications.AndroidImportance.DEFAULT,sound:null,vibrationPattern:[]});}await Notifications.requestPermissionsAsync();}catch(e){}setLoaded(true);})();},[]);
 useEffect(()=>{if(loaded)AsyncStorage.setItem(KEY,JSON.stringify({sessions,active,cardIn,alerted,alertMode,vibrationOn,gpsAutoOn,alertDaily,alertWeekly,alertBreak,auto,gpsTrip,dddReport,nightStartHour,nightEndHour})).catch(()=>{});},[sessions,active,alerted,alertMode,vibrationOn,gpsAutoOn,alertDaily,alertWeekly,alertBreak,auto,gpsTrip,loaded]);
+useEffect(()=>{if(!loaded)return;const signature=JSON.stringify({sessions:sessions.map(x=>[x.type,x.start,x.end]),active:active?[active.type,active.start,active.source]:null,alertMode,vibrationOn,alertBreak,alertDaily,alertWeekly,nightStartHour,nightEndHour});if(signature===alarmSignatureRef.current)return;alarmSignatureRef.current=signature;scheduleComplianceAlarms({sessions,active,alertMode,vibrationOn,alertBreak,alertDaily,alertWeekly,nightStartHour,nightEndHour},now());},[loaded,sessions,active,alertMode,vibrationOn,alertBreak,alertDaily,alertWeekly,nightStartHour,nightEndHour]);
 useEffect(()=>{if(loaded&&!cardIn&&active?.type==='rest'&&active?.source==='CARD_SCOS_REPAUS_BLOCAT'&&(!active.restPurpose||active.restPurpose==='NESELECTAT'))setShowRestChoice(true);},[loaded,cardIn,active]);
 useEffect(()=>{const id=setInterval(()=>setTick(now()),1000);return()=>clearInterval(id);},[]);
 useEffect(()=>{if(!loaded)return;const id=setInterval(async()=>{try{const raw=await AsyncStorage.getItem(KEY);if(raw){const d=JSON.parse(raw);if(d.gpsTrip)setGpsTrip(d.gpsTrip);if(Array.isArray(d.sessions))setSessions(d.sessions);if(Object.prototype.hasOwnProperty.call(d,'active'))setActive(d.active||null);if(typeof d.auto==='boolean')setAuto(d.auto);}}catch(e){}},3000);return()=>clearInterval(id);},[loaded]);

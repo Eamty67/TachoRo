@@ -34,7 +34,7 @@ export function drivingTimeSinceBreak(items,stamp=Date.now()){
  return driving;
 }
 export function qualifyingDailyRests(items,stamp=Date.now()){
- const runs=restRuns(items,stamp).filter(r=>r.end<=stamp),out=[];
+ const runs=restRuns(items,stamp).filter(r=>r.end<=stamp&&r.parts.every(x=>Number.isFinite(x.end))),out=[];
  for(let i=0;i<runs.length;i++){
   const r=runs[i],d=r.end-r.start;
   if(d>=11*H){out.push({start:r.start,end:r.end,duration:d,split:false,reduced:false});continue;}
@@ -69,12 +69,12 @@ export function reducedDailyRestsSinceWeekly(items,stamp=Date.now()){
  return daily.filter(r=>r.reduced&&r.start>=from).length;
 }
 export function weeklyRestPeriods(items,stamp=Date.now()){
- return restRuns(items,stamp).filter(r=>r.end<=stamp&&r.end-r.start>=24*H)
+ return restRuns(items,stamp).filter(r=>r.end<=stamp&&r.parts.every(x=>Number.isFinite(x.end))&&r.end-r.start>=24*H)
  .map(r=>({start:r.start,end:r.end,duration:r.end-r.start,reduced:r.end-r.start<45*H,compensationMs:Math.max(0,45*H-(r.end-r.start))}))
  .sort((a,b)=>a.end-b.end);
 }
 export function weeklyCompensationLedger(items,stamp=Date.now(),weekStartFn=t=>{const d=new Date(t);d.setHours(0,0,0,0);d.setDate(d.getDate()-((d.getDay()+6)%7));return d.getTime();}){
- const runs=restRuns(items,stamp).filter(r=>r.end<=stamp);
+ const runs=restRuns(items,stamp).filter(r=>r.end<=stamp&&r.parts.every(x=>Number.isFinite(x.end)));
  const debts=[];
  for(const r of runs){
   const d=r.end-r.start;

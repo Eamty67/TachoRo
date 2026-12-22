@@ -1,112 +1,83 @@
-// TachoRO calculation engine. All durations use epoch milliseconds (UTC-safe).
-const HOUR = 60 * 60 * 1000;
-const DAY = 24 * HOUR;
-const ordered = items => [...(Array.isArray(items) ? items : [])]
-  .filter(x => Number.isFinite(x?.start))
-  .sort((a, b) => a.start - b.start);
-const endAt = (item, now) => Number.isFinite(item.end) ? item.end : now;
-export const overlapDuration = (items, type, from, to, now = to) =>
-  ordered(items).reduce((sum, item) => item.type === type
-    ? sum + Math.max(0, Math.min(endAt(item, now), to) - Math.max(item.start, from))
-    : sum, 0);
+// TachoRO calculation engine — durations in epoch milliseconds.
+const HOUR=3600000, DAY=24*HOUR;
+const ordered=items=>[...(Array.isArray(items)?items:[])].filter(x=>Number.isFinite(x?.start)).sort((a,b)=>a.start-b.start);
+const endAt=(item,stamp)=>Number.isFinite(item.end)?item.end:stamp;
+export const overlapDuration=(items,type,from,to,stamp=to)=>ordered(items).reduce((sum,item)=>item.type===type?sum+Math.max(0,Math.min(endAt(item,stamp),to)-Math.max(item.start,from)):sum,0);
 
-// EU break rule: either one uninterrupted 45-minute break, or 15 minutes
-// followed later by an uninterrupted break of at least 30 minutes.
-export function drivingTimeSinceBreak(items, now) {
-  let driving = 0;
-  let firstPart15 = false;
-  for (const item of ordered(items)) {
-    const end = endAt(item, now);
-    const duration = Math.max(0, end - item.start);
-    if (item.type === 'drive') {
-      driving += duration;
-      continue;
-    }
-    if (item.type !== 'rest') continue;
-    if (duration >= 45 * 60000) {
-      driving = 0;
-      firstPart15 = false;
-    } else if (duration >= 30 * 60000 && firstPart15) {
-      driving = 0;
-      firstPart15 = false;
-    } else if (duration >= 15 * 60000 && !firstPart15) {
-      firstPart15 = true;
-    }
+// Driving break: 45 min uninterrupted, or 15 min followed by 30 min uninterrupted.
+export function drivingTimeSinceBreak(items,stamp){
+ let driving=0,first15=false;
+ for(const item of ordered(items)){
+  const end=endAt(item,stamp),duration=Math.max(0,end-item.start);
+  if(item.type==='drive'){driving+=duration;continue;}
+  if(item.type!=='rest')continue;
+  if(duration>=45*60000){driving=0;first15=false;}
+  else if(first15&&duration>=30*60000){driving=0;first15=false;}
+  else if(!first15&&duration>=15*60000){first15=true;}
+ }
+ return driving;
+}
+
+// Recognises both a single daily rest of >=9h and the split 3h + 9h rest.
+// The 9h part must follow a previous uninterrupted rest of >=3h within 24h.
+export function qualifyingDailyRests(items,stamp=Date.now()){
+ const rests=ordered(items).filter(x=>x.type==='rest');
+ const results=[];
+ for(let i=0;i<rests.length;i++){
+  const r=rests[i],end=endAt(r,stamp),duration=end-r.start;
+  if(Number.isFinite(r.end)&&duration>=9*HOUR&&duration<24*HOUR){
+   results.push({start:r.start,end:r.end,duration,split:false});
+   continue;
   }
-  return driving;
+  if(!Number.isFinite(r.end)||duration<9*HOUR)continue;
+  const previous=rests.slice(0,i).reverse().find(p=>Number.isFinite(p.end)&&p.end<=r.start&&r.start-p.end<=24*HOUR&&p.end-p.start>=3*HOUR);
+  if(previous)results.push({start:previous.start,end:r.end,duration:(r.end-previous.start),split:true});
+ }
+ return results.sort((a,b)=>a.end-b.end);
+}
+export function lastQualifyingDailyRest(items,stamp=Date.now()){
+ const rests=qualifyingDailyRests(items,stamp);
+ return rests.length?rests[rests.length-1]:null;
 }
 
-// Split a driving period at local midnight; never attribute the whole
-// overnight interval to the day on which it began.
-export function drivingByLocalDay(items, now, dayStart) {
-  const totals = new Map();
-  for (const item of ordered(items)) {
-    if (item.type !== 'drive') continue;
-    const end = endAt(item, now);
-    let cursor = item.start;
-    while (cursor < end) {
-      const day = dayStart(cursor);
-      const next = day + DAY;
-      const partEnd = Math.min(end, next);
-      totals.set(day, (totals.get(day) || 0) + Math.max(0, partEnd - cursor));
-      cursor = partEnd;
-    }
+export function drivingByLocalDay(items,stamp,dayStart){
+ const totals=new Map();
+ for(const item of ordered(items)){if(item.type!=='drive')continue;const end=endAt(item,stamp);let cursor=item.start;
+  while(cursor<end){const day=dayStart(cursor),partEnd=Math.min(end,day+DAY);totals.set(day,(totals.get(day)||0)+Math.max(0,partEnd-cursor));cursor=partEnd;}
+ }
+ return totals;
+}
+export function currentDailyDriving(items,stamp){
+ const all=ordered(items),last=lastQualifyingDailyRest(all,stamp);
+ const from=last?last.end:(all[0]?.start??stamp);
+ return overlapDuration(all,'drive',from,stamp,stamp);
+}
+export function extendedDailyPeriodsThisWeek(items,stamp,weekStart){
+ const all=ordered(items),week=weekStart(stamp);
+ const starts=[all[0]?.start??stamp,...qualifyingDailyRests(all,stamp).map(x=>x.end).filter(t=>t<=stamp)];
+ const unique=[...new Set(starts)].sort((a,b)=>a-b);let count=0;
+ for(let i=0;i<unique.length;i++){const from=unique[i],to=unique[i+1]??stamp;if(from<week||from>stamp)continue;if(overlapDuration(all,'drive',from,to,stamp)>9*HOUR)count++;}
+ return count;
+}
+export function calculateDrivingStats(items,stamp,dayStart,weekStart){
+ const week=weekStart(stamp);
+ return {today:overlapDuration(items,'drive',dayStart(stamp),stamp,stamp),week:overlapDuration(items,'drive',week,stamp,stamp),fortnight:overlapDuration(items,'drive',week-7*DAY,stamp,stamp),sinceBreak:drivingTimeSinceBreak(items,stamp),currentDaily:currentDailyDriving(items,stamp),extendedPeriodsThisWeek:extendedDailyPeriodsThisWeek(items,stamp,weekStart)};
+}
+
+// Working-time breaks: work = driving + other work; availability is excluded.
+// Break portions count only when each uninterrupted portion is at least 15 min.
+// A total of 30 min is required after 6–9h work; 45 min when work exceeds 9h.
+// A single 15-minute pause must never reset the working-time counter.
+export function workingTimeSinceBreak(items,stamp){
+ let work=0,qualifyingBreak=0;
+ for(const item of ordered(items)){
+  const end=endAt(item,stamp),duration=Math.max(0,end-item.start);
+  if(item.type==='drive'||item.type==='work'){work+=duration;continue;}
+  if(item.type==='rest'&&duration>=15*60000){
+   qualifyingBreak+=duration;
+   const required=work>9*HOUR?45*60000:30*60000;
+   if(qualifyingBreak>=required){work=0;qualifyingBreak=0;}
   }
-  return totals;
-}
-
-// A new daily driving period begins when a qualifying daily rest (>=9h)
-// finishes. This avoids treating midnight as a legal daily-reset boundary.
-export function currentDailyDriving(items, now) {
-  const all = ordered(items);
-  const lastDailyRestEnd = all.reduce((latest, item) => {
-    if (item.type !== 'rest' || !Number.isFinite(item.end)) return latest;
-    return item.end - item.start >= 9 * HOUR ? Math.max(latest, item.end) : latest;
-  }, -Infinity);
-  const from = Number.isFinite(lastDailyRestEnd) ? lastDailyRestEnd : (all[0]?.start ?? now);
-  return overlapDuration(all, 'drive', from, now, now);
-}
-
-export function extendedDailyPeriodsThisWeek(items, now, weekStart) {
-  const all = ordered(items);
-  const week = weekStart(now);
-  const dailyRestEnds = all
-    .filter(x => x.type === 'rest' && Number.isFinite(x.end) && x.end - x.start >= 9 * HOUR)
-    .map(x => x.end).sort((a, b) => a - b);
-  const cycleStarts = [all[0]?.start ?? now, ...dailyRestEnds.filter(t => t <= now)];
-  const unique = [...new Set(cycleStarts)].sort((a, b) => a - b);
-  let count = 0;
-  for (let i = 0; i < unique.length; i++) {
-    const from = unique[i];
-    const to = unique[i + 1] ?? now;
-    if (from < week || from > now) continue;
-    const total = overlapDuration(all, 'drive', from, to, now);
-    if (total > 9 * HOUR) count++;
-  }
-  return count;
-}
-
-export function calculateDrivingStats(items, now, dayStart, weekStart) {
-  const week = weekStart(now);
-  return {
-    today: overlapDuration(items, 'drive', dayStart(now), now, now),
-    week: overlapDuration(items, 'drive', week, now, now),
-    fortnight: overlapDuration(items, 'drive', week - 7 * DAY, now, now),
-    sinceBreak: drivingTimeSinceBreak(items, now),
-    currentDaily: currentDailyDriving(items, now),
-    extendedPeriodsThisWeek: extendedDailyPeriodsThisWeek(items, now, weekStart)
-  };
-}
-
-// EU working-time break rule: driving plus other work, excluding availability.
-// A qualifying break of at least 15 minutes resets the consecutive-work clock.
-export function workingTimeSinceBreak(items, now) {
-  let working = 0;
-  for (const item of ordered(items)) {
-    const end = endAt(item, now);
-    const duration = Math.max(0, end - item.start);
-    if (item.type === 'rest' && duration >= 15 * 60000) working = 0;
-    else if (item.type === 'drive' || item.type === 'work') working += duration;
-  }
-  return working;
+ }
+ return work;
 }

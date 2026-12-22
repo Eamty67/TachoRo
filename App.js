@@ -160,7 +160,7 @@ async function scheduleComplianceAlarms(state,stamp=Date.now()){
   const sessions=Array.isArray(state.sessions)?state.sessions:[];
   const active=state.active||null,all=active?[...sessions,active]:sessions;
   const mode=state.alertMode||'voice_vibrate';
-  const beep=mode==='beep'||mode==='vibrate_beep';
+  const beep=mode==='beep'||mode==='vibrate_beep'||mode==='voice'||mode==='voice_vibrate';
   const vibrate=state.vibrationOn!==false&&(mode==='vibrate'||mode==='voice_vibrate'||mode==='vibrate_beep');
   const channelId=beep?'tachoro-sound':vibrate?'tachoro-vibrate':'tachoro-silent';
   const schedule=async(ms,key,title,body)=>{

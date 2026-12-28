@@ -34,22 +34,39 @@ export function drivingTimeSinceBreak(items,stamp=Date.now()){
  return driving;
 }
 export function qualifyingDailyRests(items,stamp=Date.now()){
- const runs=restRuns(items,stamp).filter(r=>r.end<=stamp&&r.parts.every(x=>Number.isFinite(x.end))),out=[],usedAsSplitSecond=new Set();
- for(let i=0;i<runs.length;i++){
-  if(usedAsSplitSecond.has(i))continue;
-  const r=runs[i],d=r.end-r.start;
-  if(d>=11*H){out.push({start:r.start,end:r.end,duration:d,split:false,reduced:false});continue;}
-  if(d>=9*H){out.push({start:r.start,end:r.end,duration:d,split:false,reduced:true});continue;}
-  if(d<3*H)continue;
-  let secondIndex=-1;
-  for(let j=i+1;j<runs.length;j++){
-   const n=runs[j];
-   if(n.start>=r.end&&n.start-r.end<=24*H&&n.end-r.start<=24*H&&n.end-n.start>=9*H){secondIndex=j;break;}
+ const all=norm(items),runs=restRuns(all,stamp).filter(r=>r.end<=stamp&&r.parts.every(x=>Number.isFinite(x.end)));
+ const firstDuty=all.find(x=>x.type!=='rest')?.start??runs[0]?.start??stamp;
+ const out=[];let referenceStart=firstDuty,index=0,guard=0;
+ while(referenceStart<stamp&&guard++<runs.length+2){
+  const windowEnd=referenceStart+24*H;let found=null,foundIndex=-1;
+  for(let i=index;i<runs.length;i++){
+   const r=runs[i];if(r.end<=referenceStart)continue;
+   const portion=Math.max(0,Math.min(r.end,windowEnd)-Math.max(r.start,referenceStart));
+   const total=r.end-r.start;
+   // A weekly rest also ends the daily-driving reference period.
+   if(total>=24*H){found={start:r.start,end:r.end,duration:total,portionWithin24h:portion,split:false,reduced:false,weekly:true};foundIndex=i;break;}
+   if(portion>=9*H){
+    found={start:r.start,end:r.end,duration:total,portionWithin24h:portion,split:false,reduced:portion<11*H};foundIndex=i;break;
+   }
+   if(portion>=3*H&&total<9*H){
+    for(let j=i+1;j<runs.length;j++){
+     const n=runs[j];if(n.start<r.end)continue;
+     const secondPortion=Math.max(0,Math.min(n.end,windowEnd)-Math.max(n.start,referenceStart));
+     if(secondPortion>=9*H){
+      found={start:r.start,end:n.end,duration:total+(n.end-n.start),elapsed:n.end-r.start,portionWithin24h:portion+secondPortion,split:true,reduced:false,firstEnd:r.end,secondStart:n.start};foundIndex=j;break;
+     }
+    }
+    if(found)break;
+   }
   }
-  if(secondIndex>=0){
-   const second=runs[secondIndex];usedAsSplitSecond.add(secondIndex);
-   out.push({start:r.start,end:second.end,duration:d+second.end-second.start,elapsed:second.end-r.start,split:true,reduced:false,firstEnd:r.end,secondStart:second.start});
-  }
+  if(found){out.push(found);referenceStart=found.end;index=foundIndex+1;continue;}
+  // If a 9h+ rest began too late to qualify in this 24h window, do not
+  // reset the daily driving counter; resume the next reference period at
+  // the end of that rest so later periods can still be assessed.
+  let skipped=-1;
+  for(let i=index;i<runs.length;i++)if(runs[i].start>=referenceStart&&runs[i].end-runs[i].start>=9*H){skipped=i;break;}
+  if(skipped<0)break;
+  referenceStart=runs[skipped].end;index=skipped+1;
  }
  return out.sort((a,b)=>a.end-b.end);
 }

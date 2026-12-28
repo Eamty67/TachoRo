@@ -19,3 +19,6 @@ test('more than nine hours of daily work requires 45 minutes of qualifying break
 test('an ongoing 30h rest is not counted as a completed weekly rest',()=>assert.equal(weeklyRestPeriods([{type:'rest',start:base}],base+30*H).length,0));
 
 test('10h extension is counted in the week when the ninth driving hour is crossed',()=>{const xs=[seg('drive',-8*H,2*H)];assert.equal(extendedDailyPeriodsThisWeek(xs,base+2*H,monday),1);});
+
+
+test('113h rest and card insertion reset daily driving despite old 5.5h drive',()=>{const xs=[seg('drive',-119*H,-113.5*H),seg('rest',-113*H,0),{type:'work',start:0,end:10*M,cardSession:true},seg('drive',10*M,40*M)];assert.equal(currentDailyDriving(xs,40*M),30*M);});

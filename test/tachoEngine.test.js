@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {drivingTimeSinceBreak,workingTimeSinceBreak,currentDailyDriving,qualifyingDailyRests,weeklyCompensationLedger,weeklyWorkingTime,nightWorkInRolling24h,workingBreakCreditSinceDailyRest,weeklyRestPeriods,extendedDailyPeriodsThisWeek} from '../tachoEngine.js';
+import {drivingTimeSinceBreak,workingTimeSinceBreak,currentDailyDriving,qualifyingDailyRests,weeklyCompensationLedger,weeklyWorkingTime,nightWorkInRolling24h,workingBreakCreditSinceDailyRest,weeklyRestPeriods,weeklyRestPairStatus,extendedDailyPeriodsThisWeek} from '../tachoEngine.js';
 const H=3600000,M=60000,D=24*H,base=Date.UTC(2026,0,5);
 const seg=(type,a,b,extra={})=>({type,start:base+a,end:base+b,...extra});
 const monday=t=>{const d=new Date(t);d.setUTCHours(0,0,0,0);d.setUTCDate(d.getUTCDate()-((d.getUTCDay()+6)%7));return d.getTime();};
@@ -31,3 +31,5 @@ test('rest before first work does not count as a working-time break',()=>{const 
 test('work-break credit requires qualifying segments of at least 15 minutes',()=>{const xs=[seg('work',0,6*H),seg('rest',6*H,6*H+10*M),seg('work',6*H+10*M,7*H)];const x=workingBreakCreditSinceDailyRest(xs,base+7*H);assert.equal(x.breakCreditMs,0);assert.equal(x.consecutiveWorkMs,7*H-10*M);});
 test('45h card-out rest resets work counter and keeps rest history',()=>{const xs=[seg('work',-46*H,-45*H),seg('rest',-45*H,0),{type:'work',start:base,end:base+20*M,cardSession:true}];assert.equal(workingTimeSinceBreak(xs,base+20*M),20*M);assert.equal(xs.find(x=>x.type==='rest').end,base);});
 test('seven-day card-out rest resets work counter after holiday',()=>{const xs=[seg('work',-8*D,-7*D),seg('rest',-7*D,0),{type:'work',start:base,end:base+20*M,cardSession:true}];assert.equal(workingTimeSinceBreak(xs,base+20*M),20*M);});
+test('two-week weekly rest rule accepts one regular and one reduced weekly rest',()=>{const xs=[seg('rest',0,24*H),seg('work',24*H,7*D),seg('rest',7*D,7*D+45*H)];const s=weeklyRestPairStatus(xs,base+14*D,monday);assert.equal(s.latestCompleted.compliant,true);});
+test('two-week weekly rest rule rejects two reduced weekly rests without a regular 45h rest',()=>{const xs=[seg('rest',0,24*H),seg('work',24*H,7*D),seg('rest',7*D,8*D)];const s=weeklyRestPairStatus(xs,base+14*D,monday);assert.equal(s.latestCompleted.compliant,false);});

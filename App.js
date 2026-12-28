@@ -134,8 +134,8 @@ async function runBackgroundAlerts(state, stamp) {
   const dailyRestDue = dailyRestDeadline ? dailyRestDeadline - stamp : null;
   const weeklyDue = weeklyDeadline ? weeklyDeadline - stamp : null;
   const checks = [
-    [state.alertBreak !== false && workingSinceBreak >= 5.5*H, 'eu_work_5h30', 'Mai ai 30 de minute până la pauza pentru timpul de muncă', 'Ai acumulat 5 ore și 30 de minute de muncă (condus plus alte activități). În următoarele 30 de minute trebuie să iei o pauză de cel puțin 30 de minute.'],
-    [state.alertBreak !== false && workingSinceBreak >= 6*H, 'eu_work_6h', 'Pauză obligatorie pentru timpul de muncă', 'Ai depășit 6 ore de muncă fără pauza necesară. Oprește în siguranță și ia o pauză de cel puțin 30 de minute. Dacă timpul total de muncă ajunge la peste 9 ore, pauza necesară este de cel puțin 45 de minute.'],
+    [state.alertBreak !== false && workBreak.workMs >= 5.5*H && workBreak.breakCreditMs < 30*M, 'eu_work_5h30', 'Mai ai 30 de minute până la pragul de 6 ore de muncă', 'Ai acumulat 5 ore și 30 de minute de muncă. Întrerupe munca înainte de 6 ore consecutive și asigură pauza totală cerută: minimum 30 de minute în segmente de cel puțin 15 minute dacă lucrezi între 6 și 9 ore.'],
+    [state.alertBreak !== false && (workingSinceBreak >= 6*H || workBreak.workMs >= 6*H && workBreak.breakCreditMs < 30*M), 'eu_work_6h', 'Pauză obligatorie pentru timpul de muncă', 'Ai ajuns la 6 ore de muncă fără pauza calificată necesară. Oprește în siguranță și completează cel puțin 30 de minute de pauză în segmente de minimum 15 minute. Dacă timpul total de muncă depășește 9 ore, totalul pauzelor trebuie să fie de 45 de minute.'],
     [state.alertBreak !== false && workingSinceBreak >= 9*H, 'eu_work_9h', 'Pauză de 45 de minute necesară', 'Ai depășit 9 ore de muncă. Asigură-te că ai efectuat pauzele necesare, în total cel puțin 45 de minute, în perioade de minimum 15 minute.'],
     [state.alertBreak !== false && workingBreakCreditSinceDailyRest(all,stamp).workMs >= 8.5*H && workingBreakCreditSinceDailyRest(all,stamp).breakCreditMs < 45*60000, 'eu_work_45_due_30', 'Mai ai 30 de minute până la cerința de 45 de minute', 'Ai acumulat 8 ore și 30 de minute de muncă. Dacă depășești 9 ore, pauzele trebuie să însumeze 45 de minute în segmente de minimum 15 minute.'],
     [state.alertBreak !== false && workingBreakCreditSinceDailyRest(all,stamp).workMs > 9*H && workingBreakCreditSinceDailyRest(all,stamp).deficitMs > 0, 'eu_work_45_due', 'Pauză suplimentară de lucru necesară', 'Ai depășit 9 ore de muncă și nu ai acumulat 45 de minute de pauză calificată.'],
@@ -220,7 +220,10 @@ async function scheduleComplianceAlarms(state,stamp=Date.now()){
   if(state.alertBreak!==false){
    await milestones(4.5*H-driving,'drive-4h30','Pauză de conducere 4h30','Oprește în siguranță înainte de 4h30 de condus continuu. Ia 45 de minute neîntrerupte sau pauza fracționată 15 + 30 minute, în această ordine.');
    await milestones(6*H-work,'work-6h','Pauză pentru timpul de muncă','Întrerupe munca. La 6–9 ore sunt necesare cel puțin 30 de minute de pauză, în segmente de minimum 15 minute. Peste 9 ore sunt necesare 45 de minute.');
+   if(workBreak.workMs<6*H)await milestones(6*H-workBreak.workMs,'work-total-6h','Pragul de 6 ore de muncă','Întrerupe munca și asigură cel puțin 30 de minute de pauză în segmente de minimum 15 minute.');
+   if(workBreak.workMs>=6*H&&workBreak.workMs<=9*H&&workBreak.breakCreditMs<30*M)await milestones(30*M-workBreak.breakCreditMs,'work-break-30','Pauza de muncă de 30 de minute','Completează cel puțin 30 de minute de pauză în segmente de minimum 15 minute.');
    if(workBreak.workMs>=8*H)await milestones(9*H-workBreak.workMs,'work-9h','Pragul de 9 ore de muncă','Dacă treci de 9 ore de muncă, asigură 45 de minute de pauză în segmente de minimum 15 minute.');
+   if(workBreak.workMs>9*H&&workBreak.breakCreditMs<45*M)await milestones(45*M-workBreak.breakCreditMs,'work-break-45','Pauza de muncă de 45 de minute','Completează cel puțin 45 de minute de pauză în segmente de minimum 15 minute.');
   }
   if(state.alertDaily!==false){
    await milestones(9*H-daily,'daily-9h','Limită zilnică de conducere 9h','Limita normală este 9 ore. Poți ajunge la 10 ore numai dacă mai ai una dintre cele două prelungiri permise în săptămână.');

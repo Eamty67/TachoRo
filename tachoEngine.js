@@ -129,9 +129,12 @@ export function workingTimeSinceBreak(items,stamp=Date.now()){
   const d=duration(x,stamp);
   if(x.type==='drive'||x.type==='work'){work+=d;continue;}
   if(x.type==='rest'&&d>=15*M){
+   // A qualifying rest break resets the work spell as soon as the required
+   // 30-minute break has been completed, even when it starts before 6h.
+   // Otherwise a long rest taken at 5h30 would incorrectly leave the old
+   // work total active and immediately repeat the warning after the break.
    breakCredit+=d;
-   // At least 30 minutes in qualifying portions resets a six-hour work spell.
-   if(work>=6*H&&breakCredit>=30*M){work=0;breakCredit=0;}
+   if(breakCredit>=30*M){work=0;breakCredit=0;}
   }
  }
  return work;

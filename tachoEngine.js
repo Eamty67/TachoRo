@@ -184,7 +184,7 @@ export function workingBreakCreditSinceDailyRest(items,stamp=Date.now()){
    breakCreditMs+=d;consecutiveWorkMs=0;
   }
  }
- const requiredMs=workMs>9*H?45*M:workMs>6*H?30*M:0;
+ const requiredMs=workMs>9*H?45*M:workMs>=6*H?30*M:0;
  return {workMs,breakCreditMs,requiredMs,deficitMs:Math.max(0,requiredMs-breakCreditMs),consecutiveWorkMs,maxConsecutiveWorkMs};
 }
 export function totalWorkingTime(items,from,to,stamp=to){
@@ -211,7 +211,7 @@ function overlapsNightWindow(start,end,nightStart=0,nightEnd=7){
  }
  return total;
 }
-export function nightWorkInRolling24h(items,stamp=Date.now(),nightStart=0,nightEnd=4){
+export function nightWorkInRolling24h(items,stamp=Date.now(),nightStart=0,nightEnd=7){
  const from=stamp-D,all=norm(items);
  const hasNightWork=all.some(x=>(x.type==='drive'||x.type==='work')&&overlapsNightWindow(Math.max(from,x.start),Math.min(stamp,endOf(x,stamp)),nightStart,nightEnd)>0);
  // If any night work occurs, Article 7 caps total working time in the 24h period,

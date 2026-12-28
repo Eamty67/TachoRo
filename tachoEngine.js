@@ -35,7 +35,7 @@ export function drivingTimeSinceBreak(items,stamp=Date.now()){
 }
 export function qualifyingDailyRests(items,stamp=Date.now()){
  const all=norm(items),runs=restRuns(all,stamp).filter(r=>r.end<=stamp&&r.parts.every(x=>Number.isFinite(x.end)));
- const firstDuty=all.find(x=>x.type!=='rest')?.start??runs[0]?.start??stamp;
+ const firstDuty=all[0]?.start??runs[0]?.start??stamp;
  const out=[];let referenceStart=firstDuty,index=0,guard=0;
  while(referenceStart<stamp&&guard++<runs.length+2){
   const windowEnd=referenceStart+24*H;let found=null,foundIndex=-1;

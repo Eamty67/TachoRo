@@ -233,7 +233,11 @@ TaskManager.defineTask(BACKGROUND_TASK, async ({data,error})=>{
     const state=raw?JSON.parse(raw):{};
     const loc=data?.locations?.length?data.locations[data.locations.length-1]:null;
     const speed=loc?Math.max(0,loc.coords?.speed||0):0;
-    const stamp=loc?.timestamp||Date.now();
+    const receivedAt=Date.now();
+    const gpsStamp=Number(loc?.timestamp);
+    // Unele dispozitive livrează timestamp-ul GPS cu un decalaj de ore.
+    // Nu folosim un timp GPS decât dacă este apropiat de ceasul sistemului.
+    const stamp=Number.isFinite(gpsStamp)&&Math.abs(receivedAt-gpsStamp)<=30000?gpsStamp:receivedAt;
     state.backgroundLastSeen=stamp;
     if(loc)state.lastBackgroundLocation={latitude:loc.coords?.latitude,longitude:loc.coords?.longitude,speed,at:stamp};
     if(loc&&state.auto===true && state.cardIn===true && state.active?.source!=='CARD_SCOS_REPAUS_BLOCAT'){

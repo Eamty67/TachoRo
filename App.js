@@ -258,34 +258,41 @@ TaskManager.defineTask(BACKGROUND_TASK, async ({data,error})=>{
       const trip=state.gpsTrip||{distanceM:0,maxSpeedMps:0,lastSpeedMps:0,movingMs:0,stationaryMs:0};
       const previous=state.gpsLastPoint;
       const accuracy=Number(loc.coords?.accuracy);
-      if(previous&&Number.isFinite(loc.coords?.latitude)&&Number.isFinite(loc.coords?.longitude)&&(!Number.isFinite(accuracy)||accuracy<=50)){
-        const delta=stamp-previous.at,meters=haversineMeters(previous,loc.coords);
-        if(delta>0&&delta<=120000&&meters<=delta/1000*70+15){
-          if(speed>=2.2){trip.distanceM+=meters;trip.movingMs+=delta;}
-          else if(speed<1)trip.stationaryMs+=delta;
-        }
+      const reliable=Number.isFinite(accuracy)&&accuracy<=25&&Number.isFinite(loc.coords?.latitude)&&Number.isFinite(loc.coords?.longitude);
+      const delta=previous?stamp-previous.at:0;
+      const meters=previous&&reliable?haversineMeters(previous,loc.coords):0;
+      if(previous&&reliable&&delta>0&&delta<=15000&&meters<=delta/1000*70+10){
+        if(speed>=2.2&&meters>=Math.max(4,delta/1000*1.0)){trip.distanceM+=meters;trip.movingMs+=delta;}
+        else if(speed<1)trip.stationaryMs+=delta;
       }
       trip.lastSpeedMps=speed;
       trip.maxSpeedMps=Math.max(trip.maxSpeedMps,speed);
       trip.updatedAt=stamp;
       state.gpsTrip=trip;
-      state.gpsLastPoint={latitude:loc.coords?.latitude,longitude:loc.coords?.longitude,at:stamp};
-      if(speed>=1.0){
+      if(reliable)state.gpsLastPoint={latitude:loc.coords.latitude,longitude:loc.coords.longitude,at:stamp};
+      // GPS jitter and walking-speed movement must never start a driving session.
+      // Require three consecutive high-confidence moving fixes before recording drive.
+      if(reliable&&speed>=2.2&&(!previous||delta>=2000&&delta<=15000&&meters>=Math.max(4,delta/1000*1.0))){
+        if(!state.movingSamples)state.movingCandidateStart=stamp;
+        state.movingSamples=(state.movingSamples||0)+1;
         state.stationarySince=null;
-        if(state.active?.type!=='drive'){
-          if(state.active)state.sessions=[...(state.sessions||[]),{...state.active,end:stamp}];
-          state.active={type:'drive',start:stamp,source:'GPS_AUTOMAT'};
+        state.pendingActivitySelection=false;
+        if(state.movingSamples>=3&&state.active?.type!=='drive'){
+          const driveStart=Number.isFinite(state.movingCandidateStart)?state.movingCandidateStart:stamp;
+          if(state.active)state.sessions=[...(state.sessions||[]),{...state.active,end:driveStart}];
+          state.active={type:'drive',start:driveStart,source:'GPS_AUTOMAT_CONFIRMAT'};
           state.alerted={};
+          state.movingSamples=0;
+          state.movingCandidateStart=null;
         }
-      } else if(speed<=0.8){
+      }else if(speed<1){
+        state.movingSamples=0;
+        state.movingCandidateStart=null;
         if(!state.stationarySince)state.stationarySince=stamp;
-        // Repausul selectat manual este blocat până la detectarea deplasării.
-        if(state.active?.type==='drive'&&stamp-state.stationarySince>=10000){
-          state.sessions=[...(state.sessions||[]),{...state.active,end:state.stationarySince}];
-          state.active={type:'work',start:state.stationarySince,source:'GPS_OPRIRE_ALTE_ACTIVITATI'};
-          state.alerted={};
-        }
-      } else {
+        if(state.active?.type==='drive'&&stamp-state.stationarySince>=120000)state.pendingActivitySelection=true;
+      }else{
+        state.movingSamples=0;
+        state.movingCandidateStart=null;
         state.stationarySince=null;
       }
     }
@@ -315,7 +322,7 @@ useEffect(()=>{if(loaded)AsyncStorage.setItem(KEY,JSON.stringify({sessions,activ
 useEffect(()=>{if(!loaded)return;const signature=JSON.stringify({sessions:sessions.map(x=>[x.type,x.start,x.end]),active:active?[active.type,active.start,active.source]:null,alertMode,vibrationOn,alertBreak,alertDaily,alertWeekly,nightStartHour,nightEndHour});if(signature===alarmSignatureRef.current)return;alarmSignatureRef.current=signature;scheduleComplianceAlarms({sessions,active,alertMode,vibrationOn,alertBreak,alertDaily,alertWeekly,nightStartHour,nightEndHour},now());},[loaded,sessions,active,alertMode,vibrationOn,alertBreak,alertDaily,alertWeekly,nightStartHour,nightEndHour]);
 useEffect(()=>{if(loaded&&!cardIn&&active?.type==='rest'&&active?.source==='CARD_SCOS_REPAUS_BLOCAT'&&(!active.restPurpose||active.restPurpose==='NESELECTAT'))setShowRestChoice(true);},[loaded,cardIn,active]);
 useEffect(()=>{const id=setInterval(()=>setTick(now()),1000);return()=>clearInterval(id);},[]);
-useEffect(()=>{if(!loaded)return;const id=setInterval(async()=>{try{const raw=await AsyncStorage.getItem(KEY);if(raw){const d=JSON.parse(raw);if(d.gpsTrip)setGpsTrip(d.gpsTrip);if(Array.isArray(d.sessions))setSessions(d.sessions);if(Object.prototype.hasOwnProperty.call(d,'active'))setActive(d.active||null);if(typeof d.auto==='boolean')setAuto(d.auto);}}catch(e){}},3000);return()=>clearInterval(id);},[loaded]);
+useEffect(()=>{if(!loaded)return;const id=setInterval(async()=>{try{const raw=await AsyncStorage.getItem(KEY);if(raw){const d=JSON.parse(raw);if(d.gpsTrip)setGpsTrip(d.gpsTrip);if(Array.isArray(d.sessions))setSessions(d.sessions);if(Object.prototype.hasOwnProperty.call(d,'active'))setActive(d.active||null);if(typeof d.auto==='boolean')setAuto(d.auto);if(d.pendingActivitySelection)setGps('VEHICUL OPRIT — SELECTEAZĂ ACTIVITATEA');}}catch(e){}},3000);return()=>clearInterval(id);},[loaded]);
 const all=useMemo(()=>active?[...sessions,active]:sessions,[sessions,active]),today=dayStart(tick),week=weekStart(tick),twoWeeks=week-7*DAY;
 const todayDrive=durationAt(all,'drive',today,tick),weekDrive=durationAt(all,'drive',week,tick),fortnightDrive=durationAt(all,'drive',twoWeeks,tick);
 const drivingSinceBreak=useMemo(()=>drivingTimeSinceBreak(all,tick),[all,tick]);const workingSinceBreak=useMemo(()=>workingTimeSinceBreak(all,tick),[all,tick]);const currentDailyDrive=useMemo(()=>currentDailyDriving(all,tick),[all,tick]);const weeklyWork=useMemo(()=>weeklyWorkingTime(all,tick,weekStart),[all,tick]);const rollingWork=useMemo(()=>rollingFourMonthWorkingTime(all,tick),[all,tick]);const nightWork=useMemo(()=>nightWorkInRolling24h(all,tick,nightStartHour,nightEndHour),[all,tick,nightStartHour,nightEndHour]);const workBreakCredit=useMemo(()=>workingBreakCreditSinceDailyRest(all,tick),[all,tick]);const reducedDailyUsed=reducedDailyRestsSinceWeekly(all,tick);
@@ -347,9 +354,9 @@ const stopBackgroundTracking=async()=>{
   setBackgroundRunning(false);
 };
 const toggleAutomaticMode=async()=>{if(!cardIn){Alert.alert('Card scos','Modul automat nu poate porni cât timp cardul este scos. Repausul rămâne activ, indiferent de deplasarea GPS.');return;}if(auto){setAuto(false);stationaryRef.current=null;setGps('MOD MANUAL — selectează activitatea');await stopBackgroundTracking();return;}const ok=await startBackgroundTracking();if(ok){setAuto(true);setGps('MOD AUTOMAT — așteaptă deplasarea mașinii');}};
-const changeActivity=type=>{if(!cardIn){Alert.alert('Card scos — repaus activ','Cât timp cardul este scos, repausul rămâne blocat. Introdu cardul pentru a relua activitățile.');return;}const begin=async()=>{const t=now(),previous=activeRef.current;if(previous?.breakNotificationIds)await cancelBreakNotifications(previous);if(previous?.breakStartedBackgroundTracking&&!auto)await stopBackgroundTracking();setSessions(prev=>previous?[...prev,{...previous,end:t}]:prev);const next={type,start:t};if(type==='rest'){next.manualRest=true;next.break45=true;next.breakNotificationIds=await scheduleBreakNotifications();if(!auto&&!backgroundRunning)next.breakStartedBackgroundTracking=await startBackgroundTracking(false);}setActive(next);setAlerted({});};if(type==='rest'){Alert.alert('Începi o pauză de 45 de minute?','Vei primi anunț vocal și notificare la 15 minute, apoi anunț vocal și notificare la 45 de minute, chiar dacă modul de avertizare este setat pe bip.',[{text:'NU',style:'cancel'},{text:'DA, ÎNCEPE',onPress:begin}],{cancelable:true});return;}begin();};
+const changeActivity=type=>{if(!cardIn){Alert.alert('Card scos — repaus activ','Cât timp cardul este scos, repausul rămâne blocat. Introdu cardul pentru a relua activitățile.');return;}const begin=async()=>{const t=now(),previous=activeRef.current;if(previous?.breakNotificationIds)await cancelBreakNotifications(previous);if(previous?.breakStartedBackgroundTracking&&!auto)await stopBackgroundTracking();setSessions(prev=>previous?[...prev,{...previous,end:t}]:prev);const next={type,start:t};if(type==='rest'){next.manualRest=true;next.break45=true;next.breakNotificationIds=await scheduleBreakNotifications();if(!auto&&!backgroundRunning)next.breakStartedBackgroundTracking=await startBackgroundTracking(false);}setActive(next);setAlerted({});AsyncStorage.getItem(KEY).then(raw=>{const state=raw?JSON.parse(raw):{};return AsyncStorage.setItem(KEY,JSON.stringify({...state,active:next,movingSamples:0,movingCandidateStart:null,pendingActivitySelection:false}));}).catch(()=>{});};if(type==='rest'){Alert.alert('Începi o pauză de 45 de minute?','Vei primi anunț vocal și notificare la 15 minute, apoi anunț vocal și notificare la 45 de minute, chiar dacă modul de avertizare este setat pe bip.',[{text:'NU',style:'cancel'},{text:'DA, ÎNCEPE',onPress:begin}],{cancelable:true});return;}begin();};
 const stop=async()=>{if(!cardIn){Alert.alert('Repaus protejat','Repausul început la scoaterea cardului nu poate fi oprit manual. Va continua până la introducerea cardului.');return;}const previous=activeRef.current;if(previous?.breakNotificationIds)await cancelBreakNotifications(previous);if(previous?.breakStartedBackgroundTracking&&!auto)await stopBackgroundTracking();const t=now();if(previous)setSessions(prev=>[...prev,{...previous,end:t}]);setActive(null);};
-const insertDriverCard=async()=>{if(cardIn){Alert.alert('Card deja introdus','Cardul șoferului este deja marcat ca introdus.');return;}if(activeRef.current?.breakNotificationIds)await cancelBreakNotifications(activeRef.current);const t=now(),previous=activeRef.current;if(previous?.type==='rest'){const elapsed=t-previous.start,minimum={DAILY_11:11*H,DAILY_REDUCED_9:9*H,WEEKLY_REDUCED_24:24*H,WEEKLY_NORMAL_45:45*H}[previous.restPurpose];if(minimum&&elapsed<minimum)Alert.alert('Repaus mai scurt decât minimul selectat','Ai încheiat '+previous.restPurpose+' după '+fmt(elapsed)+'. Intervalul nu va fi considerat repaus complet de acest tip.');if(previous.restPurpose==='DAILY_SPLIT_3_9'&&elapsed<3*H)Alert.alert('Prima parte a repausului este prea scurtă','Pentru repausul fracționat, prima parte trebuie să aibă cel puțin 3 ore neîntrerupte.');}const nextSessions=previous?[...sessions,{...previous,end:t}]:sessions;const nextActive={type:'work',start:t,cardSession:true,cardSessionStart:t};const nextAlerted={};await AsyncStorage.setItem(KEY,JSON.stringify({sessions:nextSessions,active:nextActive,cardIn:true,alerted:nextAlerted,alertMode,vibrationOn,gpsAutoOn,alertDaily,alertWeekly,alertBreak,auto,gpsTrip,dddReport,nightStartHour,nightEndHour})).catch(()=>{});setSessions(nextSessions);setActive(nextActive);setCardIn(true);setAlerted(nextAlerted);setGps(auto?'CARD INTRODUS — MOD AUTOMAT':'CARD INTRODUS — ALTE ACTIVITĂȚI');if(auto)await startBackgroundTracking();};
+const insertDriverCard=async()=>{if(cardIn){Alert.alert('Card deja introdus','Cardul șoferului este deja marcat ca introdus.');return;}if(activeRef.current?.breakNotificationIds)await cancelBreakNotifications(activeRef.current);const t=now(),previous=activeRef.current;if(previous?.type==='rest'){const elapsed=t-previous.start,minimum={DAILY_11:11*H,DAILY_REDUCED_9:9*H,WEEKLY_REDUCED_24:24*H,WEEKLY_NORMAL_45:45*H}[previous.restPurpose];if(minimum&&elapsed<minimum)Alert.alert('Repaus mai scurt decât minimul selectat','Ai încheiat '+previous.restPurpose+' după '+fmt(elapsed)+'. Intervalul nu va fi considerat repaus complet de acest tip.');if(previous.restPurpose==='DAILY_SPLIT_3_9'&&elapsed<3*H)Alert.alert('Prima parte a repausului este prea scurtă','Pentru repausul fracționat, prima parte trebuie să aibă cel puțin 3 ore neîntrerupte.');}const nextSessions=previous?[...sessions,{...previous,end:t}]:sessions;const nextActive=null;const nextAlerted={};await AsyncStorage.setItem(KEY,JSON.stringify({sessions:nextSessions,active:nextActive,cardIn:true,alerted:nextAlerted,alertMode,vibrationOn,gpsAutoOn,alertDaily,alertWeekly,alertBreak,auto,gpsTrip,dddReport,nightStartHour,nightEndHour,movingSamples:0,movingCandidateStart:null,pendingActivitySelection:false})).catch(()=>{});setSessions(nextSessions);setActive(nextActive);setCardIn(true);setAlerted(nextAlerted);setGps(auto?'CARD INTRODUS — AȘTEAPTĂ DEPLASAREA CONFIRMATĂ':'CARD INTRODUS — SELECTEAZĂ ACTIVITATEA');if(auto)await startBackgroundTracking();};
 const removeDriverCard=async()=>{if(!cardIn){Alert.alert('Card neinserat','Marchează mai întâi introducerea cardului.');return;}if(activeRef.current?.breakNotificationIds)await cancelBreakNotifications(activeRef.current);const t=now();const nextSessions=activeRef.current?[...sessions,{...activeRef.current,end:t}]:sessions;const nextActive={type:'rest',start:t,restPurpose:'NESELECTAT',source:'CARD_SCOS_REPAUS_BLOCAT'};const nextAlerted={};await AsyncStorage.setItem(KEY,JSON.stringify({sessions:nextSessions,active:nextActive,cardIn:false,alerted:nextAlerted,alertMode,vibrationOn,gpsAutoOn,alertDaily,alertWeekly,alertBreak,auto,gpsTrip})).catch(()=>{});stationaryRef.current=null;setSessions(nextSessions);setActive(nextActive);setCardIn(false);setAlerted(nextAlerted);setGps('CARD SCOS — REPAUS BLOCAT; GPS IGNORAT');await stopBackgroundTracking();setShowRestChoice(true);};
 const chooseRestPurpose=async(purpose)=>{if(purpose==='DAILY_REDUCED_9'&&reducedDailyUsed>=3){Alert.alert('Reduceri zilnice epuizate','Ai înregistrat deja trei repausuri zilnice reduse după ultimul repaus săptămânal. Alege repaus normal sau verifică istoricul.');return;}if(purpose==='WEEKLY_REDUCED_24'&&lastWeeklyRest&&lastWeeklyRest.duration<45*H){Alert.alert('Repaus săptămânal redus deja folosit','După un repaus săptămânal redus, următorul repaus săptămânal din perechea de două săptămâni trebuie să fie normal, de minimum 45 de ore.');return;}const updated=activeRef.current?.type==='rest'?{...activeRef.current,restPurpose:purpose}:null;if(!updated)return;setActive(updated);setShowRestChoice(false);try{const raw=await AsyncStorage.getItem(KEY);const state=raw?JSON.parse(raw):{};await AsyncStorage.setItem(KEY,JSON.stringify({...state,sessions,active:updated,cardIn:false,auto,alerted:{},gpsTrip}));}catch(e){}};
 const importDdd=async()=>{

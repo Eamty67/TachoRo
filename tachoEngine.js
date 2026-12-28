@@ -126,9 +126,11 @@ export function weeklyCompensationLedger(items,stamp=Date.now(),weekStartFn=t=>{
   let surplus=d>=9*H?d-9*H:0;
   for(const debt of debts.filter(x=>!x.settled&&x.restEnd<r.start).sort((a,b)=>a.dueAt-b.dueAt)){
    if(surplus<=0)break;
-   const used=Math.min(surplus,debt.remainingMs);
-   debt.remainingMs-=used;surplus-=used;
-   if(debt.remainingMs<=0){debt.settled=true;debt.settledAt=r.end;}
+   // Weekly-rest compensation must be taken en bloc and attached to one
+   // qualifying rest of at least 9h; do not accumulate small surplus chunks.
+   if(surplus<debt.remainingMs)break;
+   surplus-=debt.remainingMs;debt.remainingMs=0;
+   debt.settled=true;debt.settledAt=r.end;
   }
   // Only a qualifying weekly rest creates a weekly-rest compensation debt.
   if(d>=24*H&&d<45*H){

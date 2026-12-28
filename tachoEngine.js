@@ -142,7 +142,9 @@ export function workingTimeSinceBreak(items,stamp=Date.now()){
  return work;
 }
 export function workingBreakCreditSinceDailyRest(items,stamp=Date.now()){
- const all=norm(items),last=lastQualifyingDailyRest(all,stamp),from=last?last.end:(all[0]?.start??stamp);
+ const all=norm(items),last=lastQualifyingDailyRest(all,stamp);
+ const cardStart=all.reduce((latest,x)=>x.cardSession===true&&x.start<=stamp?Math.max(latest,x.start):latest,-Infinity);
+ const from=Math.max(last?last.end:(all[0]?.start??stamp),cardStart);
  const workMs=totalWorkingTime(all,from,stamp,stamp);
  const breakCreditMs=restRuns(all,stamp).filter(r=>r.start>=from&&r.end<=stamp&&r.end-r.start>=15*M).reduce((sum,r)=>sum+r.end-r.start,0);
  const requiredMs=workMs>9*H?45*M:workMs>6*H?30*M:0;

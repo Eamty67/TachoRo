@@ -117,6 +117,21 @@ export function weeklyRestPeriods(items,stamp=Date.now()){
  .map(r=>({start:r.start,end:r.end,duration:r.end-r.start,reduced:r.end-r.start<45*H,compensationMs:Math.max(0,45*H-(r.end-r.start))}))
  .sort((a,b)=>a.end-b.end);
 }
+export function weeklyRestPairStatus(items,stamp=Date.now(),weekStartFn=t=>{const d=new Date(t);d.setHours(0,0,0,0);d.setDate(d.getDate()-((d.getDay()+6)%7));return d.getTime();}){
+ const all=norm(items),rests=weeklyRestPeriods(all,stamp),first=all[0]?.start;
+ if(!Number.isFinite(first))return {historyStart:null,latestCompleted:null,compliant:null,windows:[]};
+ const firstWeek=weekStartFn(first),currentWeek=weekStartFn(stamp),windows=[];
+ for(let start=firstWeek;start+14*D<=stamp;start+=7*D){
+  const end=start+14*D;
+  const pair=rests.filter(r=>r.start<end&&r.end>start);
+  const hasRegular=pair.some(r=>r.duration>=45*H);
+  windows.push({start,end,weeklyRests:pair.length,hasRegular,compliant:pair.length>=2&&hasRegular});
+ }
+ const latestCompleted=windows.length?windows[windows.length-1]:null;
+ const currentStart=currentWeek-7*D,currentEnd=currentStart+14*D;
+ const currentPair=rests.filter(r=>r.start<currentEnd&&r.end>currentStart);
+ return {historyStart:firstWeek,latestCompleted,compliant:latestCompleted?latestCompleted.compliant:null,windows,current:{start:currentStart,end:currentEnd,weeklyRests:currentPair.length,hasRegular:currentPair.some(r=>r.duration>=45*H)}};
+}
 export function weeklyCompensationLedger(items,stamp=Date.now(),weekStartFn=t=>{const d=new Date(t);d.setHours(0,0,0,0);d.setDate(d.getDate()-((d.getDay()+6)%7));return d.getTime();}){
  const runs=restRuns(items,stamp).filter(r=>r.end<=stamp&&r.parts.every(x=>Number.isFinite(x.end)));
  const debts=[];
@@ -214,14 +229,14 @@ export function drivingByLocalDay(items,stamp,dayStartFn=t=>{const d=new Date(t)
 export function analyzeCompliance(items,stamp=Date.now(),weekStartFn=t=>{const d=new Date(t);d.setHours(0,0,0,0);d.setDate(d.getDate()-((d.getDay()+6)%7));return d.getTime();}){
  const all=norm(items),week=weekStartFn(stamp),daily=currentDailyDriving(all,stamp),weekly=weeklyRestPeriods(all,stamp);
  const lastWeekly=weekly[weekly.length-1]||null,lastDaily=lastQualifyingDailyRest(all,stamp);
- const debts=weeklyCompensationLedger(all,stamp,weekStartFn),workWeek=weeklyWorkingTime(all,stamp,weekStartFn),rolling=rollingFourMonthWorkingTime(all,stamp);
+ const weeklyPair=weeklyRestPairStatus(all,stamp,weekStartFn),debts=weeklyCompensationLedger(all,stamp,weekStartFn),workWeek=weeklyWorkingTime(all,stamp,weekStartFn),rolling=rollingFourMonthWorkingTime(all,stamp);
  return {
   drivingSinceBreak:drivingTimeSinceBreak(all,stamp),workingSinceBreak:workingTimeSinceBreak(all,stamp),
   dailyDriving:daily,weeklyDriving:overlapDuration(all,'drive',week,stamp,stamp),
   fortnightDriving:overlapDuration(all,'drive',week-7*D,stamp,stamp),
   extensionsUsed:extendedDailyPeriodsThisWeek(all,stamp,weekStartFn),
   dailyRest:lastDaily,dailyRestDeadline:lastDaily?lastDaily.end+12*H:null,
-  weeklyRest:lastWeekly,weeklyRestDeadline:lastWeekly?lastWeekly.end+6*D:null,
+  weeklyRest:lastWeekly,weeklyRestDeadline:lastWeekly?lastWeekly.end+6*D:null,weeklyRestPair:weeklyPair,
   weeklyCompensations:debts,reducedDailyRestsSinceWeekly:reducedDailyRestsSinceWeekly(all,stamp),weeklyWorking:workWeek,rollingFourMonthAverage:rolling.averagePerWeekMs,
   nightWorkRolling24h:nightWorkInRolling24h(all,stamp),workingBreakCredit:workingBreakCreditSinceDailyRest(all,stamp)
  };

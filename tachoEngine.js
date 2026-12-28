@@ -57,7 +57,12 @@ export function lastQualifyingDailyRest(items,stamp=Date.now()){
  const a=qualifyingDailyRests(items,stamp);return a.length?a[a.length-1]:null;
 }
 export function currentDailyDriving(items,stamp=Date.now()){
- const all=norm(items),last=lastQualifyingDailyRest(all,stamp),from=last?last.end:(all[0]?.start??stamp);
+ const all=norm(items),last=lastQualifyingDailyRest(all,stamp);
+ // Card insertion starts a new driver-card session. Treat it as a hard daily
+ // counter boundary even if imported/legacy rest records are fragmented or stale.
+ const cardSessionStart=all.reduce((latest,x)=>x.cardSession===true&&x.start<=stamp?Math.max(latest,x.start):latest,-Infinity);
+ const restStart=last?last.end:(all[0]?.start??stamp);
+ const from=Math.max(restStart,cardSessionStart);
  return overlapDuration(all,'drive',from,stamp,stamp);
 }
 export function extendedDailyPeriodsThisWeek(items,stamp=Date.now(),weekStartFn=t=>{const d=new Date(t);d.setHours(0,0,0,0);d.setDate(d.getDate()-((d.getDay()+6)%7));return d.getTime();}){

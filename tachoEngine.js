@@ -165,7 +165,7 @@ export function rollingFourMonthWorkingTime(items,stamp=Date.now()){
  const weeks=Math.max(1,(stamp-start)/(7*D));
  return {totalMs:total,weeks,averagePerWeekMs:total/weeks,limitMs:48*H};
 }
-function overlapsNightWindow(start,end,nightStart=0,nightEnd=4){
+function overlapsNightWindow(start,end,nightStart=0,nightEnd=7){
  let total=0,cursor=start;
  const ns=Math.max(0,Math.min(23,nightStart))*H,ne=Math.max(1,Math.min(24,nightEnd))*H;
  if(ne<=ns)return 0;

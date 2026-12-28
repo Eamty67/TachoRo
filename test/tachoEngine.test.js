@@ -13,12 +13,7 @@ test('reduced weekly rest creates 21h debt and later 12h compensation',()=>{cons
 test('weekly working time counts driving and other work, not availability',()=>assert.equal(weeklyWorkingTime([seg('drive',0,10*H),seg('work',10*H,20*H),seg('available',20*H,30*H)],base+30*H,monday),20*H));
 test('night work activates the 10h cap for all work in the rolling 24h',()=>assert.equal(nightWorkInRolling24h([seg('work',0,8*H)],base+8*H,0,4),8*H));
 test('work break needs 30 min in qualifying parts after six hours',()=>assert.equal(workingTimeSinceBreak([seg('work',0,6*H),seg('rest',6*H,6*H+15*M),seg('work',6*H+15*M,7*H)],base+7*H),6.75*H));
-
 test('more than nine hours of daily work requires 45 minutes of qualifying breaks',()=>{const xs=[seg('work',0,9.5*H),seg('rest',9.5*H,10*H)];const x=workingBreakCreditSinceDailyRest(xs,base+10*H);assert.equal(x.requiredMs,45*M);assert.equal(x.breakCreditMs,30*M);assert.equal(x.deficitMs,15*M);});
-
 test('an ongoing 30h rest is not counted as a completed weekly rest',()=>assert.equal(weeklyRestPeriods([{type:'rest',start:base}],base+30*H).length,0));
-
 test('10h extension is counted in the week when the ninth driving hour is crossed',()=>{const xs=[seg('drive',-8*H,2*H)];assert.equal(extendedDailyPeriodsThisWeek(xs,base+2*H,monday),1);});
-
-
-test('113h rest and card insertion reset daily driving despite old 5.5h drive',()=>{const xs=[seg('drive',-119*H,-113.5*H),seg('rest',-113*H,0),{type:'work',start:0,end:10*M,cardSession:true},seg('drive',10*M,40*M)];assert.equal(currentDailyDriving(xs,40*M),30*M);});
+test('113h rest and card insertion reset daily driving despite old 5.5h drive',()=>{const xs=[seg('drive',-119*H,-113.5*H),seg('rest',-113*H,0),{type:'work',start:0,end:10*M,cardSession:true},seg('drive',10*M,40*M)];assert.equal(currentDailyDriving(xs,base+40*M),30*M);});

@@ -124,15 +124,17 @@ export function weeklyCompensationLedger(items,stamp=Date.now(),weekStartFn=t=>{
  return debts;
 }
 export function workingTimeSinceBreak(items,stamp=Date.now()){
+ const all=norm(items);
+ // Inserting the driver's card explicitly starts a fresh working-time spell.
+ // This boundary also protects against legacy rest records that were saved
+ // without a valid end timestamp or were split by an older app version.
+ const cardStart=all.reduce((latest,x)=>x.cardSession===true?Math.max(latest,x.start):latest,-Infinity);
  let work=0,breakCredit=0;
- for(const x of norm(items)){
+ for(const x of all){
+  if(x.start<cardStart)continue;
   const d=duration(x,stamp);
   if(x.type==='drive'||x.type==='work'){work+=d;continue;}
   if(x.type==='rest'&&d>=15*M){
-   // A qualifying rest break resets the work spell as soon as the required
-   // 30-minute break has been completed, even when it starts before 6h.
-   // Otherwise a long rest taken at 5h30 would incorrectly leave the old
-   // work total active and immediately repeat the warning after the break.
    breakCredit+=d;
    if(breakCredit>=30*M){work=0;breakCredit=0;}
   }

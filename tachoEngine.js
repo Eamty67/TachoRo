@@ -58,11 +58,9 @@ export function lastQualifyingDailyRest(items,stamp=Date.now()){
 }
 export function currentDailyDriving(items,stamp=Date.now()){
  const all=norm(items),last=lastQualifyingDailyRest(all,stamp);
- // Card insertion starts a new driver-card session. Treat it as a hard daily
- // counter boundary even if imported/legacy rest records are fragmented or stale.
- const cardSessionStart=all.reduce((latest,x)=>x.cardSession===true&&x.start<=stamp?Math.max(latest,x.start):latest,-Infinity);
- const restStart=last?last.end:(all[0]?.start??stamp);
- const from=Math.max(restStart,cardSessionStart);
+ // A card insertion is not a legal daily-rest boundary. Only a completed
+ // qualifying daily/weekly rest can reset the daily driving calculation.
+ const from=last?last.end:(all[0]?.start??stamp);
  return overlapDuration(all,'drive',from,stamp,stamp);
 }
 export function extendedDailyPeriodsThisWeek(items,stamp=Date.now(),weekStartFn=t=>{const d=new Date(t);d.setHours(0,0,0,0);d.setDate(d.getDate()-((d.getDay()+6)%7));return d.getTime();}){
@@ -125,28 +123,37 @@ export function weeklyCompensationLedger(items,stamp=Date.now(),weekStartFn=t=>{
 }
 export function workingTimeSinceBreak(items,stamp=Date.now()){
  const all=norm(items);
- // Inserting the driver's card explicitly starts a fresh working-time spell.
- // This boundary also protects against legacy rest records that were saved
- // without a valid end timestamp or were split by an older app version.
- const cardStart=all.reduce((latest,x)=>x.cardSession===true?Math.max(latest,x.start):latest,-Infinity);
- let work=0,breakCredit=0;
+ // Card insertion/removal never resets working time. Only qualifying breaks
+ // taken after work has begun can interrupt the working spell.
+ let work=0,breakCredit=0,workStarted=false;
  for(const x of all){
-  if(x.start<cardStart)continue;
   const d=duration(x,stamp);
-  if(x.type==='drive'||x.type==='work'){work+=d;continue;}
-  if(x.type==='rest'&&d>=15*M){
+  if(x.type==='drive'||x.type==='work'){
+   work+=d;workStarted=workStarted||d>0;
+   continue;
+  }
+  if(x.type==='rest'&&workStarted&&d>=15*M){
    breakCredit+=d;
-   if(breakCredit>=30*M){work=0;breakCredit=0;}
+   if(breakCredit>=30*M){work=0;breakCredit=0;workStarted=false;}
   }
  }
  return work;
 }
 export function workingBreakCreditSinceDailyRest(items,stamp=Date.now()){
  const all=norm(items),last=lastQualifyingDailyRest(all,stamp);
- const cardStart=all.reduce((latest,x)=>x.cardSession===true&&x.start<=stamp?Math.max(latest,x.start):latest,-Infinity);
- const from=Math.max(last?last.end:(all[0]?.start??stamp),cardStart);
- const workMs=totalWorkingTime(all,from,stamp,stamp);
- const breakCreditMs=restRuns(all,stamp).filter(r=>r.start>=from&&r.end<=stamp&&r.end-r.start>=15*M).reduce((sum,r)=>sum+r.end-r.start,0);
+ const from=last?last.end:(all[0]?.start??stamp);
+ let workMs=0,breakCreditMs=0,workStarted=false;
+ for(const x of all){
+  if(x.start<from)continue;
+  const d=duration(x,stamp);
+  if(x.type==='drive'||x.type==='work'){
+   workMs+=d;workStarted=workStarted||d>0;
+  }else if(x.type==='rest'&&workStarted&&d>=15*M){
+   // A work-time break may be split into periods of at least 15 minutes.
+   // Do not credit rest taken before the first work activity of the day.
+   breakCreditMs+=d;
+  }
+ }
  const requiredMs=workMs>9*H?45*M:workMs>6*H?30*M:0;
  return {workMs,breakCreditMs,requiredMs,deficitMs:Math.max(0,requiredMs-breakCreditMs)};
 }

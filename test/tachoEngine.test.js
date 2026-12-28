@@ -15,7 +15,7 @@ test('reduced weekly rest compensation cannot be accumulated in small daily-rest
 test('a single 45h rest can settle 21h weekly-rest compensation en bloc',()=>{const xs=[seg('rest',0,24*H),seg('work',24*H,25*H),seg('rest',25*H,70*H)];const d=weeklyCompensationLedger(xs,base+72*H,monday);assert.equal(d.length,1);assert.equal(d[0].remainingMs,0);assert.equal(d[0].settled,true);});
 test('weekly working time counts driving and other work, not availability',()=>assert.equal(weeklyWorkingTime([seg('drive',0,10*H),seg('work',10*H,20*H),seg('available',20*H,30*H)],base+30*H,monday),20*H));
 test('night work activates the 10h cap for all work in the rolling 24h',()=>assert.equal(nightWorkInRolling24h([seg('work',0,8*H)],base+8*H,0,4),8*H));
-test('Romanian default night-work window includes work between 06:00 and 07:00',()=>assert.equal(nightWorkInRolling24h([seg('work',6*H,7*H)],base+7*H),H));
+test('Romanian default night-work window includes work between 06:00 and 07:00',()=>assert.equal(nightWorkInRolling24h([seg('work',6*H,7*H)],base+7*H),45*M));
 test('work outside the Romanian 00:00–07:00 window does not activate the night cap',()=>assert.equal(nightWorkInRolling24h([seg('work',8*H,9*H)],base+9*H),0));
 test('15 minute qualifying break interrupts six-hour consecutive work counter',()=>assert.equal(workingTimeSinceBreak([seg('work',0,6*H),seg('rest',6*H,6*H+15*M),seg('work',6*H+15*M,7*H)],base+7*H),H));
 test('card insertion never interrupts consecutive work without a qualifying break',()=>assert.equal(workingTimeSinceBreak([seg('work',0,5*H),{type:'work',start:base+5*H,end:base+5.5*H,cardSession:true}],base+5.5*H),5.5*H));

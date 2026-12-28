@@ -209,19 +209,33 @@ async function scheduleComplianceAlarms(state,stamp=Date.now()){
   const workWeek=weeklyWorkingTime(all,stamp,weekStart),rolling=rollingFourMonthWorkingTime(all,stamp);
   const night=nightWorkInRolling24h(all,stamp,state.nightStartHour??0,state.nightEndHour??4);
   const workBreak=workingBreakCreditSinceDailyRest(all,stamp);
-  if(active?.type==='drive'){
-   if(state.alertBreak!==false){await schedule(4.25*H-driving,'drive-4h15','Avertizare TachoRO — 4h15 condus','Mai ai 15 minute până la pauza obligatorie de 45 de minute sau schema 15 + 30.');await schedule(4.5*H-driving,'drive-4h30','Avertizare TachoRO — 4h30 condus','Ai ajuns la limita de 4 ore și 30 de minute. Oprește în siguranță.');}
-   if(state.alertDaily!==false){await schedule(8.5*H-daily,'daily-8h30','Avertizare — 8h30 condus zilnic','Mai ai 30 de minute până la limita normală zilnică de 9 ore.');await schedule(9*H-daily,'daily-9h','Avertizare — 9h condus zilnic','Ai ajuns la 9 ore. Verifică dacă ai dreptul la extensie până la 10 ore.');await schedule(10*H-daily,'daily-10h','Limită zilnică extinsă','Ai ajuns la 10 ore de condus. Oprește.');}
-   if(state.alertWeekly!==false){await schedule(56*H-weekDrive,'week-56h','Limită săptămânală de condus','Ai ajuns la limita de 56 de ore de condus în săptămână.');await schedule(90*H-fortnightDrive,'fortnight-90h','Limită de două săptămâni','Ai ajuns la limita de 90 de ore în două săptămâni.');}
+  const milestones=async(remaining,key,title,guidance)=>{
+   if(!Number.isFinite(remaining))return;
+   for(const [lead,label] of [[60,'60m'],[30,'30m'],[15,'15m'],[0,'limit']]){
+    const when=remaining-lead*60000;
+    if(when>=60000)await schedule(when,key+'-'+label,title+(lead?' — '+lead+' minute':' — LIMITĂ'),lead?'Mai ai aproximativ '+lead+' minute. '+guidance:guidance);
+   }
+  };
+  // Schedule milestones for all counters, regardless of selected activity.
+  if(state.alertBreak!==false){
+   await milestones(4.5*H-driving,'drive-4h30','Pauză de conducere 4h30','Oprește în siguranță înainte de 4h30 de condus continuu. Ia 45 de minute neîntrerupte sau pauza fracționată 15 + 30 minute, în această ordine.');
+   await milestones(6*H-work,'work-6h','Pauză pentru timpul de muncă','Întrerupe munca. La 6–9 ore sunt necesare cel puțin 30 de minute de pauză, în segmente de minimum 15 minute. Peste 9 ore sunt necesare 45 de minute.');
+   if(workBreak.workMs>=8*H)await milestones(9*H-workBreak.workMs,'work-9h','Pragul de 9 ore de muncă','Dacă treci de 9 ore de muncă, asigură 45 de minute de pauză în segmente de minimum 15 minute.');
   }
-  if(active?.type==='drive'||active?.type==='work'){
-   if(state.alertBreak!==false){await schedule(8.5*H-workBreak.workMs,'work-45m-warning','Avertizare pauză de lucru 45 minute','Dacă munca zilnică depășește 9 ore, pauzele trebuie să însumeze 45 de minute.');}
-   if(state.alertBreak!==false){await schedule(5.5*H-work,'work-5h30','Avertizare — 5h30 muncă','Mai ai 30 de minute până la limita de 6 ore de muncă fără pauza necesară.');await schedule(6*H-work,'work-6h','Pauză obligatorie pentru timpul de muncă','Ai ajuns la 6 ore de muncă fără pauza necesară.');}
-   if(state.alertWeekly!==false){await schedule(60*H-workWeek,'work-60h','Limită săptămânală de muncă','Ai ajuns la 60 de ore de muncă în această săptămână.');await schedule(48*H*rolling.weeks-rolling.totalMs,'work-average-48h','Media de 48h muncă','Te apropii de limita medie de 48 de ore pe săptămână în perioada de patru luni.');if(night>0){await schedule(10*H-night,'night-10h','Limită muncă de noapte','Ai ajuns la 10 ore de muncă în ultimele 24 de ore în care ai lucrat în intervalul de noapte configurat.');}}
-   const lastDaily=lastQualifyingDailyRest(all,stamp),lastWeekly=weeklyRestPeriods(all,stamp).slice(-1)[0];
-   if(state.alertDaily!==false&&lastDaily)await schedule(lastDaily.end+12*H-stamp-45*60000,'daily-rest-deadline','Se apropie termenul repausului zilnic','Începe repausul zilnic înainte de expirarea perioadei de 24 de ore.');
-   if(state.alertWeekly!==false&&lastWeekly)await schedule(lastWeekly.end+6*DAY-stamp-24*H,'weekly-rest-deadline','Se apropie termenul repausului săptămânal','Trebuie să începi repausul săptămânal în termenul de 6 perioade de 24 de ore.');
+  if(state.alertDaily!==false){
+   await milestones(9*H-daily,'daily-9h','Limită zilnică de conducere 9h','Limita normală este 9 ore. Poți ajunge la 10 ore numai dacă mai ai una dintre cele două prelungiri permise în săptămână.');
+   await milestones(10*H-daily,'daily-10h','Limită zilnică extinsă 10h','Încheie conducerea cel târziu la 10 ore. Nu folosi extensia dacă ai epuizat cele două prelungiri săptămânale.');
   }
+  if(state.alertWeekly!==false){
+   await milestones(56*H-weekDrive,'week-56h','Limită săptămânală 56h','Limita este 56 de ore de conducere în săptămâna calendaristică. Planifică oprirea înainte de depășire.');
+   await milestones(90*H-fortnightDrive,'fortnight-90h','Limită pe două săptămâni 90h','Limita este 90 de ore cumulate în două săptămâni consecutive.');
+   await milestones(60*H-workWeek,'work-60h','Limită săptămânală de muncă 60h','Nu depăși 60 de ore de muncă într-o săptămână și verifică media de 48 de ore pe perioada de referință.');
+   await milestones(48*H*rolling.weeks-rolling.totalMs,'work-average-48h','Media muncii 48h/săptămână','Media timpului de muncă nu trebuie să depășească 48 de ore pe săptămână în perioada de referință.');
+   if(night>0)await milestones(10*H-night,'night-10h','Limită muncă de noapte 10h','Oprește munca înainte de a depăși limita aplicabilă de 10 ore în orice perioadă de 24 de ore, dacă se aplică munca de noapte.');
+  }
+  const lastDaily=lastQualifyingDailyRest(all,stamp),lastWeekly=weeklyRestPeriods(all,stamp).slice(-1)[0];
+  if(state.alertDaily!==false&&lastDaily)await milestones(lastDaily.end+13*H-stamp,'daily-rest-deadline','Termenul zilei de lucru — repaus zilnic','Începe repausul zilnic la timp pentru a putea efectua repausul zilnic necesar. Verifică dacă se aplică repausul normal de 11 ore, redus de 9 ore sau fracționat 3 + 9 ore.');
+  if(state.alertWeekly!==false&&lastWeekly)await milestones(lastWeekly.end+6*DAY-stamp,'weekly-rest-deadline','Termenul repausului săptămânal','Începe repausul săptămânal înainte de expirarea celor șase perioade consecutive de 24 de ore. Verifică obligația de compensare a repausului redus.');
   try{const raw=await AsyncStorage.getItem(KEY),saved=raw?JSON.parse(raw):{};await AsyncStorage.setItem(KEY,JSON.stringify({...saved,complianceAlarmSignature:signature}));}catch(e){}
  }catch(e){}
 }

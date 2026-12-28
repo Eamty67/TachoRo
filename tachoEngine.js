@@ -123,39 +123,35 @@ export function weeklyCompensationLedger(items,stamp=Date.now(),weekStartFn=t=>{
 }
 export function workingTimeSinceBreak(items,stamp=Date.now()){
  const all=norm(items);
- // Card insertion/removal never resets working time. Only qualifying breaks
- // taken after work has begun can interrupt the working spell.
- let work=0,breakCredit=0,workStarted=false;
+ // Maximum consecutive working spell: six hours. Any qualifying rest/break
+ // of at least 15 minutes interrupts this counter; card events never do.
+ let consecutiveWork=0,workStarted=false;
  for(const x of all){
   const d=duration(x,stamp);
   if(x.type==='drive'||x.type==='work'){
-   work+=d;workStarted=workStarted||d>0;
-   continue;
-  }
-  if(x.type==='rest'&&workStarted&&d>=15*M){
-   breakCredit+=d;
-   if(breakCredit>=30*M){work=0;breakCredit=0;workStarted=false;}
+   consecutiveWork+=d;workStarted=workStarted||d>0;
+  }else if(x.type==='rest'&&workStarted&&d>=15*M){
+   consecutiveWork=0;
   }
  }
- return work;
+ return consecutiveWork;
 }
 export function workingBreakCreditSinceDailyRest(items,stamp=Date.now()){
  const all=norm(items),last=lastQualifyingDailyRest(all,stamp);
  const from=last?last.end:(all[0]?.start??stamp);
- let workMs=0,breakCreditMs=0,workStarted=false;
+ let workMs=0,breakCreditMs=0,workStarted=false,consecutiveWorkMs=0,maxConsecutiveWorkMs=0;
  for(const x of all){
   if(x.start<from)continue;
   const d=duration(x,stamp);
   if(x.type==='drive'||x.type==='work'){
-   workMs+=d;workStarted=workStarted||d>0;
+   workMs+=d;consecutiveWorkMs+=d;maxConsecutiveWorkMs=Math.max(maxConsecutiveWorkMs,consecutiveWorkMs);workStarted=workStarted||d>0;
   }else if(x.type==='rest'&&workStarted&&d>=15*M){
-   // A work-time break may be split into periods of at least 15 minutes.
-   // Do not credit rest taken before the first work activity of the day.
-   breakCreditMs+=d;
+   // Only breaks of at least 15 minutes count; split breaks may be added.
+   breakCreditMs+=d;consecutiveWorkMs=0;
   }
  }
  const requiredMs=workMs>9*H?45*M:workMs>6*H?30*M:0;
- return {workMs,breakCreditMs,requiredMs,deficitMs:Math.max(0,requiredMs-breakCreditMs)};
+ return {workMs,breakCreditMs,requiredMs,deficitMs:Math.max(0,requiredMs-breakCreditMs),consecutiveWorkMs,maxConsecutiveWorkMs};
 }
 export function totalWorkingTime(items,from,to,stamp=to){
  const all=norm(items);return ['drive','work'].reduce((sum,type)=>sum+overlapDuration(all,type,from,to,stamp),0);

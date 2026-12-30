@@ -7,6 +7,7 @@ const norm=items=>(Array.isArray(items)?items:[])
  .map(x=>({...x,end:Number.isFinite(x.end)?Math.max(x.start,x.end):undefined}))
  .sort((a,b)=>a.start-b.start);
 const endOf=(x,now)=>Number.isFinite(x.end)?x.end:now;
+export function isCardOutRestLocked(state){return state?.cardIn===false&&state?.active?.type==='rest'&&state?.active?.source==='CARD_SCOS_REPAUS_BLOCAT';}
 const duration=(x,now)=>Math.max(0,endOf(x,now)-x.start);
 export function overlapDuration(items,type,from,to,stamp=to){
  return norm(items).reduce((sum,x)=>x.type===type?sum+Math.max(0,Math.min(endOf(x,stamp),to)-Math.max(x.start,from)):sum,0);

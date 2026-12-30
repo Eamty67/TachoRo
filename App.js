@@ -169,8 +169,7 @@ async function runBackgroundAlerts(state, stamp) {
   if(weeklyPair.latestCompleted&&!weeklyPair.latestCompleted.compliant)checks.push([true,'eu_weekly_rest_pair_'+weeklyPair.latestCompleted.start,'Verifică repausurile din ultimele două săptămâni','În ultimele două săptămâni înregistrate nu apar două repausuri săptămânale, dintre care cel puțin unul normal de 45 de ore. Verifică istoricul complet și compensările.']);
   const mode = state.alertMode || 'voice_vibrate';
   for (const [condition, key, title, body] of checks) {
-    // Pauzele de 15/45 min sunt rostite de verificarea din interfață; taskul de fundal nu trebuie să consume cheia de alertă înainte ca TTS să poată vorbi.
-    if (key === 'rest45_15' || key === 'rest45_45') continue;
+    // Taskul de fundal rostește și avertizările pauzei de 15/45 minute; notificarea programată rămâne responsabilă doar de bip.
     if (!condition || alerted[key]) continue;
     alerted[key] = true;
     const useVoice = mode === 'voice' || mode === 'voice_vibrate' || key === 'rest45_15' || key === 'rest45_45';

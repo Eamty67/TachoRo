@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {drivingTimeSinceBreak,workingTimeSinceBreak,currentDailyDriving,qualifyingDailyRests,weeklyCompensationLedger,weeklyWorkingTime,nightWorkInRolling24h,workingBreakCreditSinceDailyRest,weeklyRestPeriods,weeklyRestPairStatus,extendedDailyPeriodsThisWeek} from '../tachoEngine.js';
+import {isCardOutRestLocked,drivingTimeSinceBreak,workingTimeSinceBreak,currentDailyDriving,qualifyingDailyRests,weeklyCompensationLedger,weeklyWorkingTime,nightWorkInRolling24h,workingBreakCreditSinceDailyRest,weeklyRestPeriods,weeklyRestPairStatus,extendedDailyPeriodsThisWeek} from '../tachoEngine.js';
 const H=3600000,M=60000,D=24*H,base=Date.UTC(2026,0,5);
 const seg=(type,a,b,extra={})=>({type,start:base+a,end:base+b,...extra});
+test('card-out rest remains locked until card insertion',()=>{assert.equal(isCardOutRestLocked({cardIn:false,active:{type:'rest',source:'CARD_SCOS_REPAUS_BLOCAT'}}),true);assert.equal(isCardOutRestLocked({cardIn:true,active:{type:'rest',source:'CARD_SCOS_REPAUS_BLOCAT'}}),false);assert.equal(isCardOutRestLocked({cardIn:false,active:{type:'drive'}}),false);});
 const monday=t=>{const d=new Date(t);d.setUTCHours(0,0,0,0);d.setUTCDate(d.getUTCDate()-((d.getUTCDay()+6)%7));return d.getTime();};
 test('45 minute continuous break resets driving',()=>assert.equal(drivingTimeSinceBreak([seg('drive',0,4*H),seg('rest',4*H,4*H+45*M),seg('drive',4*H+45*M,6*H)],base+6*H),1.25*H));
 test('15 plus 30 break resets driving',()=>assert.equal(drivingTimeSinceBreak([seg('drive',0,2*H),seg('rest',2*H,2*H+15*M),seg('drive',2*H+15*M,3*H),seg('rest',3*H,3*H+30*M),seg('drive',3*H+30*M,4*H+30*M)],base+4.5*H),1*H));

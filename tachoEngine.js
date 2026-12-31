@@ -14,27 +14,51 @@ export function cardOutRestFrom(previous,stamp){
 }
 const duration=(x,now)=>Math.max(0,endOf(x,now)-x.start);
 export function overlapDuration(items,type,from,to,stamp=to){
- return norm(items).reduce((sum,x)=>x.type===type?sum+Math.max(0,Math.min(endOf(x,stamp),to)-Math.max(x.start,from)):sum,0);
+ const spans=norm(items).filter(x=>x.type===type).map(x=>[Math.max(x.start,from),Math.min(endOf(x,stamp),to)]).filter(([a,b])=>b>a).sort((a,b)=>a[0]-b[0]);
+ let total=0,start=null,end=null;
+ for(const [a,b] of spans){if(start===null){start=a;end=b;}else if(a<=end)end=Math.max(end,b);else{total+=end-start;start=a;end=b;}}
+ return total+(start===null?0:end-start);
 }
 export function restRuns(items,stamp=Date.now()){
+ const all=norm(items),rests=all.filter(x=>x.type==='rest'),interruptions=all.filter(x=>x.type!=='rest'),fragments=[];
+ // A rest/break is uninterrupted only while no driving, work or availability is recorded.
+ for(const x of rests){
+  let spans=[[x.start,endOf(x,stamp)]];
+  for(const y of interruptions){
+   const cutStart=y.start,cutEnd=endOf(y,stamp),next=[];
+   for(const [a,b] of spans){
+    if(cutEnd<=a||cutStart>=b){next.push([a,b]);continue;}
+    if(cutStart>a)next.push([a,Math.min(cutStart,b)]);
+    if(cutEnd<b)next.push([Math.max(cutEnd,a),b]);
+   }
+   spans=next;
+   if(!spans.length)break;
+  }
+  for(const [start,end] of spans)if(end>start)fragments.push({start,end,parts:[x]});
+ }
+ fragments.sort((a,b)=>a.start-b.start);
  const runs=[];
- for(const x of norm(items).filter(x=>x.type==='rest')){
-  const end=endOf(x,stamp),last=runs[runs.length-1];
-  if(last&&x.start<=last.end){last.end=Math.max(last.end,end);last.parts.push(x);}
-  else runs.push({start:x.start,end,parts:[x]});
+ for(const part of fragments){
+  const last=runs[runs.length-1];
+  if(last&&part.start<=last.end){last.end=Math.max(last.end,part.end);last.parts.push(...part.parts);}
+  else runs.push({...part,parts:[...part.parts]});
  }
  return runs;
+}
+function timelineWithRestRuns(items,stamp){
+ const all=norm(items).filter(x=>x.type!=='rest');
+ return [...all,...restRuns(items,stamp).map(r=>({type:'rest',start:r.start,end:r.end}))].sort((a,b)=>a.start-b.start||a.end-b.end);
 }
 function isBreakRun(r){return r.end-r.start>=15*M;}
 export function drivingTimeSinceBreak(items,stamp=Date.now()){
  let driving=0,first15=false;
- for(const x of norm(items)){
+ for(const x of timelineWithRestRuns(items,stamp)){
   const d=duration(x,stamp);
   if(x.type==='drive'){driving+=d;continue;}
-  if(x.type!=='rest'||!isBreakRun({start:x.start,end:endOf(x,stamp)}))continue;
+  if(x.type!=='rest'||d<15*M)continue;
   if(d>=45*M){driving=0;first15=false;}
   else if(first15&&d>=30*M){driving=0;first15=false;}
-  else if(!first15&&d>=15*M)first15=true;
+  else if(!first15)first15=true;
  }
  return driving;
 }
@@ -161,11 +185,9 @@ export function weeklyCompensationLedger(items,stamp=Date.now(),weekStartFn=t=>{
  return debts;
 }
 export function workingTimeSinceBreak(items,stamp=Date.now()){
- const all=norm(items);
- // Maximum consecutive working spell: six hours. Any qualifying rest/break
- // of at least 15 minutes interrupts this counter; card events never do.
+ // Merge adjacent rest records, but never merge across work, driving or availability.
  let consecutiveWork=0,workStarted=false;
- for(const x of all){
+ for(const x of timelineWithRestRuns(items,stamp)){
   const d=duration(x,stamp);
   if(x.type==='drive'||x.type==='work'){
    consecutiveWork+=d;workStarted=workStarted||d>0;
@@ -179,13 +201,13 @@ export function workingBreakCreditSinceDailyRest(items,stamp=Date.now()){
  const all=norm(items),last=lastQualifyingDailyRest(all,stamp);
  const from=last?last.end:(all[0]?.start??stamp);
  let workMs=0,breakCreditMs=0,workStarted=false,consecutiveWorkMs=0,maxConsecutiveWorkMs=0;
- for(const x of all){
+ for(const x of timelineWithRestRuns(all,stamp)){
   if(x.start<from)continue;
   const d=duration(x,stamp);
   if(x.type==='drive'||x.type==='work'){
    workMs+=d;consecutiveWorkMs+=d;maxConsecutiveWorkMs=Math.max(maxConsecutiveWorkMs,consecutiveWorkMs);workStarted=workStarted||d>0;
   }else if(x.type==='rest'&&workStarted&&d>=15*M){
-   // Only breaks of at least 15 minutes count; split breaks may be added.
+   // One uninterrupted rest run counts in full, even if split across saved records.
    breakCreditMs+=d;consecutiveWorkMs=0;
   }
  }
@@ -193,7 +215,10 @@ export function workingBreakCreditSinceDailyRest(items,stamp=Date.now()){
  return {workMs,breakCreditMs,requiredMs,deficitMs:Math.max(0,requiredMs-breakCreditMs),consecutiveWorkMs,maxConsecutiveWorkMs};
 }
 export function totalWorkingTime(items,from,to,stamp=to){
- const all=norm(items);return ['drive','work'].reduce((sum,type)=>sum+overlapDuration(all,type,from,to,stamp),0);
+ const spans=norm(items).filter(x=>x.type==='drive'||x.type==='work').map(x=>[Math.max(x.start,from),Math.min(endOf(x,stamp),to)]).filter(([a,b])=>b>a).sort((a,b)=>a[0]-b[0]);
+ let total=0,start=null,end=null;
+ for(const [a,b] of spans){if(start===null){start=a;end=b;}else if(a<=end)end=Math.max(end,b);else{total+=end-start;start=a;end=b;}}
+ return total+(start===null?0:end-start);
 }
 export function weeklyWorkingTime(items,stamp=Date.now(),weekStartFn=t=>{const d=new Date(t);d.setHours(0,0,0,0);d.setDate(d.getDate()-((d.getDay()+6)%7));return d.getTime();}){
  const start=weekStartFn(stamp);return totalWorkingTime(items,start,stamp,stamp);

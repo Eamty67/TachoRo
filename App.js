@@ -118,6 +118,7 @@ async function runBackgroundAlerts(state, stamp) {
     ? sum + Math.max(0, Math.min(item.end || to, to) - Math.max(item.start, from)) : sum, 0);
   const drivingSinceBreak = drivingTimeSinceBreak(all, stamp);
   const workingSinceBreak = workingTimeSinceBreak(all, stamp);
+  const workBreak = workingBreakCreditSinceDailyRest(all, stamp);
   const today = dayStart(stamp), week = weekStart(stamp), twoWeeks = week - 7 * DAY;
   const todayDrive = currentDailyDriving(all, stamp);
   const weekDrive = duration('drive', week, stamp);
@@ -131,7 +132,7 @@ async function runBackgroundAlerts(state, stamp) {
   const lastQualifyingRest = lastQualifyingDailyRest(all, stamp);
   const lastWeeklyRest = rests.filter(item => item.end-item.start >= 24*H).slice(-1)[0];
   const compensationDebts=weeklyCompensationLedger(all,stamp,weekStart),compensationDue=compensationDebts.filter(d=>!d.settled&&d.remainingMs>0).sort((a,b)=>a.dueAt-b.dueAt)[0]?.dueAt??null,compensationOwed=compensationDebts.reduce((sum,d)=>sum+(d.remainingMs??0),0);
-  const dailyRestDeadline = lastQualifyingRest ? lastQualifyingRest.end + 12*H : null;
+  const dailyRestDeadline = lastQualifyingRest ? lastQualifyingRest.end + 13*H : null;
   const weeklyDeadline = lastWeeklyRest ? lastWeeklyRest.end + 6*DAY : null;
   const dailyRestDue = dailyRestDeadline ? dailyRestDeadline - stamp : null;
   const weeklyDue = weeklyDeadline ? weeklyDeadline - stamp : null;
@@ -338,7 +339,7 @@ const extendedDays=useMemo(()=>extendedDailyPeriodsThisWeek(all,tick,weekStart),
 const extensionsLeft=Math.max(0,2-extendedDays),maxDailyRemaining=Math.max(0,(9+(extensionsLeft>0?1:0))*H-currentDailyDrive);
 const completedRests=useMemo(()=>sorted(all.filter(s=>s.type==='rest'&&s.end&&s.end>s.start)),[all]);
 const dailyRests=qualifyingDailyRests(completedRests,tick),weeklyRests=weeklyRestPeriods(completedRests,tick),weeklyDebts=weeklyCompensationLedger(completedRests,tick,weekStart);
-const lastDailyRest=dailyRests[dailyRests.length-1],lastWeeklyRest=weeklyRests[weeklyRests.length-1],lastQualifyingRest=lastQualifyingDailyRest(all,tick),dailyRestDeadline=lastQualifyingRest?lastQualifyingRest.end+12*H:null,dailyRestDue=dailyRestDeadline?dailyRestDeadline-tick:null,currentRest=active?.type==='rest'?tick-active.start:0;
+const lastDailyRest=dailyRests[dailyRests.length-1],lastWeeklyRest=weeklyRests[weeklyRests.length-1],lastQualifyingRest=lastQualifyingDailyRest(all,tick),dailyRestDeadline=lastQualifyingRest?lastQualifyingRest.end+13*H:null,dailyRestDue=dailyRestDeadline?dailyRestDeadline-tick:null,currentRest=active?.type==='rest'?tick-active.start:0;
 const currentWeekRest=durationAt(all,'rest',week,tick),weeklyDeadline=lastWeeklyRest?lastWeeklyRest.end+6*DAY:null,weeklyDue=weeklyDeadline?weeklyDeadline-tick:null;
 const weeklyPair=weeklyRestPairStatus(all,tick,weekStart),reducedWeekly=lastWeeklyRest?lastWeeklyRest.duration<45*H:null,compensationDue=weeklyDebts.filter(d=>!d.settled).sort((a,b)=>a.dueAt-b.dueAt)[0]?.dueAt??null,compensationOwed=weeklyDebts.reduce((sum,d)=>sum+(d.remainingMs??(d.settled?0:d.owedMs)),0);
 const notify=async(title,body,key)=>{if(alerted[key])return;setAlerted(v=>({...v,[key]:true}));const mode=alertMode;const useVoice=mode==='voice'||mode==='voice_vibrate'||key==='rest45_15'||key==='rest45_45'||key.startsWith('test-');const useVibration=vibrationOn&&(mode==='vibrate'||mode==='voice_vibrate'||mode==='vibrate_beep');const useBeep=mode==='beep'||mode==='vibrate_beep'||key==='rest45_15'||key==='rest45_45';if(useVibration)Vibration.vibrate([0,800,250,800,250,800]);const spoken=useVoice?await speakRomanian(body):false;const audibleFallback=useBeep||(useVoice&&!spoken);if(key.startsWith('test-')&&!spoken)Alert.alert('Vocea nu este disponibilă','Motorul Text-to-Speech nu a confirmat redarea. Verifică dacă este instalat și activat un motor TTS cu voce română în setările Android.');if(key!=='rest45_15'&&key!=='rest45_45'){try{const channelId=audibleFallback?'tachoro-sound':useVibration?'tachoro-vibrate':'tachoro-silent';await Notifications.scheduleNotificationAsync({content:{title,body,sound:audibleFallback?'default':false,channelId},trigger:null});}catch(e){if(key.startsWith('test-'))Alert.alert(title,body);}}};
@@ -375,7 +376,7 @@ const insertDriverCard=async()=>{
   if(previous.restPurpose==='DAILY_SPLIT_3_9'&&elapsed<3*H)Alert.alert('Prima parte a repausului este prea scurtă','Pentru repausul fracționat, prima parte trebuie să aibă cel puțin 3 ore neîntrerupte.');
  }
  const currentSessions=Array.isArray(saved.sessions)?saved.sessions:sessions;
- const nextSessions=previous?[...currentSessions,{...previous,end:t}]:currentSessions;
+ const nextSessions=previous?(previous.type==='rest'?currentSessions:[...currentSessions,{...previous,end:t}]):currentSessions;
  const nextActive=null,nextAlerted={},useAuto=typeof saved.auto==='boolean'?saved.auto:auto;
  const nextState={...saved,sessions:nextSessions,active:nextActive,cardIn:true,alerted:nextAlerted,auto:useAuto,movingSamples:0,movingCandidateStart:null,pendingActivitySelection:false,gpsLastPoint:null,stationarySince:null,nightWindowVersion:2};
  await AsyncStorage.setItem(KEY,JSON.stringify(nextState)).catch(()=>{});

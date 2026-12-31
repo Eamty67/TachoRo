@@ -11,7 +11,7 @@ import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import { parseCard, parseVehicleUnit, daySummary, analyzeDrivingTimes, verifyCard } from 'dddparser';
 import { StatusBar } from 'expo-status-bar';
-import { isCardOutRestLocked, drivingTimeSinceBreak, workingTimeSinceBreak, currentDailyDriving, extendedDailyPeriodsThisWeek, lastQualifyingDailyRest, qualifyingDailyRests, weeklyRestPeriods, weeklyRestPairStatus, weeklyCompensationLedger, weeklyWorkingTime, rollingFourMonthWorkingTime, nightWorkInRolling24h, reducedDailyRestsSinceWeekly, workingBreakCreditSinceDailyRest } from './tachoEngine';
+import { cardOutRestFrom, isCardOutRestLocked, drivingTimeSinceBreak, workingTimeSinceBreak, currentDailyDriving, extendedDailyPeriodsThisWeek, lastQualifyingDailyRest, qualifyingDailyRests, weeklyRestPeriods, weeklyRestPairStatus, weeklyCompensationLedger, weeklyWorkingTime, rollingFourMonthWorkingTime, nightWorkInRolling24h, reducedDailyRestsSinceWeekly, workingBreakCreditSinceDailyRest } from './tachoEngine';
 
 Notifications.setNotificationHandler({handleNotification: async () => ({shouldShowAlert:true,shouldPlaySound:true,shouldSetBadge:false})});
 const KEY='tachoro_state_v2', H=3600000, DAY=24*H;
@@ -391,7 +391,7 @@ const removeDriverCard=async()=>{
  if(previous?.breakNotificationIds)await cancelBreakNotifications(previous);
  const currentSessions=Array.isArray(saved.sessions)?saved.sessions:sessions;
  const nextSessions=previous?[...currentSessions,{...previous,end:t}]:currentSessions;
- const nextActive={type:'rest',start:t,restPurpose:'NESELECTAT',source:'CARD_SCOS_REPAUS_BLOCAT',manualRest:true};
+ const nextActive=cardOutRestFrom(previous,t);
  const nextState={...saved,sessions:nextSessions,active:nextActive,cardIn:false,alerted:{},movingSamples:0,movingCandidateStart:null,pendingActivitySelection:false,gpsLastPoint:null,stationarySince:null};
  await AsyncStorage.setItem(KEY,JSON.stringify(nextState)).catch(()=>{});
  stationaryRef.current=null;movementSamplesRef.current=0;lastGpsFixRef.current=null;
